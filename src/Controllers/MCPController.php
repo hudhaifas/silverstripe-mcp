@@ -1,9 +1,8 @@
 <?php
 
-namespace Hudhaifas\MCP\Controller;
+namespace Hudhaifas\MCP\Controllers;
 
 use Hudhaifas\MCP\Grant;
-use Hudhaifas\MCP\Security\KeyAuthenticator;
 use Hudhaifas\MCP\ToolRegistry;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
@@ -24,21 +23,17 @@ use SilverStripe\Core\Manifest\ModuleResourceLoader;
 use Throwable;
 
 /**
- * The Model Context Protocol server over the registered tools, for ChatGPT, Claude or any other MCP client. The protocol is
- * the official PHP SDK's (mcp/sdk); this gives it the tools the request's key may use, and the site's name.
+ * The Model Context Protocol server over the registered tools, for ChatGPT, Claude or any other MCP client. The
+ * protocol is the official PHP SDK's (mcp/sdk); this gives it the tools the request's member may use, and the site's
+ * name.
  *
- *   POST /mcp           every request needs a key
- *   POST /mcp/call      the same
- *   GET  /mcp/manifest  the tool list, public for discovery, without the administrators' tools
+ * POST /mcp: every request needs a member's access token (OAuthController)
  *
  * Each request has one JSON answer: no sessions, and no streams of progress.
  *
- * A site turns it on with a route, and says what it is in configuration:
+ * A site says what it is in configuration:
  *
- *   SilverStripe\Control\Director:
- *     rules:
- *       'mcp//$Action': 'Hudhaifas\MCP\Controller\MCPController'
- *   Hudhaifas\MCP\Controller\MCPController:
+ *   Hudhaifas\MCP\Controllers\MCPController:
  *     server_name: 'my-site'
  *     server_title: 'My Site'
  *     instructions: 'What the site is and what its records are.'
@@ -50,7 +45,10 @@ class MCPController extends Controller
     /** @config The server's name for programs */
     private static $server_name = 'silverstripe';
 
-    /** @config The name and version people see, and the icons as [src, mimeType, sizes], src a URL or 'vendor/module: path' */
+    /**
+     * @config
+     * The name and version people see, and the icons as [src, mimeType, sizes], src a URL or 'vendor/module: path'
+     */
     private static $server_title = 'Silverstripe';
     private static $server_version = '1.0.0';
     private static $server_icons = [];
@@ -61,25 +59,7 @@ class MCPController extends Controller
     /** @config The longest request taken; more only for tools that take files */
     private static $max_body_bytes = 1048576;
 
-    private static $allowed_actions = [
-        'index',
-        'manifest',
-        'call',
-    ];
-
     public function index(HTTPRequest $request): HTTPResponse
-    {
-        return $this->call($request);
-    }
-
-    public function manifest(): HTTPResponse
-    {
-        $tools = array_map(fn($tool) => $tool->definition(), array_values(ToolRegistry::toolsFor(new Grant(null, true))));
-
-        return $this->json(200, ['tools' => $tools]);
-    }
-
-    public function call(HTTPRequest $request): HTTPResponse
     {
         $started = microtime(true);
         $grant = null;
@@ -87,22 +67,22 @@ class MCPController extends Controller
             if ($request->getHeader('Origin')) {
                 // Only a browser page sends it, and none may drive this, its own site's included
                 $response = $this->error(403, -32600, 'Not for browsers.');
-            } elseif ($grant = KeyAuthenticator::singleton()->grantFor($request)) {
-                // Only the key decides who acts, never a session that came with the request
+            } elseif ($grant = Grant::from($request)) {
+                // Only the token decides who acts, never a session that came with the request
                 $response = $grant->act(fn() => $this->serve($request, $grant));
             } else {
-                $response = $this->error(401, -32001, 'Unauthorized. Send Authorization: Bearer <key>.')
+                $response = $this->error(401, -32001, 'Unauthorized. Connect your account first.')
                     ->addHeader('WWW-Authenticate', OAuthController::challenge($request));
             }
         } catch (Throwable $e) {
-            self::log($e);
+            MCPController::log($e);
             $response = $this->error(500, -32603, 'Internal error.');
         }
         try {
             $this->extend('onAfterMcpRequest', $request, $response, $grant, $started);
         } catch (Throwable $e) {
             // The tool has run: a failure here must not read as its own, or the assistant would do it again
-            self::log($e);
+            MCPController::log($e);
         }
 
         return $response;
@@ -120,7 +100,7 @@ class MCPController extends Controller
             ),
             $factory,
             $factory,
-            // The SDK's own check is of the origin, done in call()
+            // The SDK's own check is of the origin, done in index()
             middleware: [new PassthroughMiddleware()],
             maxBodyBytes: (int) static::config()->get('max_body_bytes')
         ));
@@ -159,7 +139,7 @@ class MCPController extends Controller
         return $server->build();
     }
 
-    /** Where it failed, not what it says, which may hold a query or a key */
+    /** Where it failed, not what it says, which may hold a query or a token */
     public static function log(Throwable $e): void
     {
         Injector::inst()->get(LoggerInterface::class)
@@ -168,7 +148,11 @@ class MCPController extends Controller
 
     private function error(int $status, int $code, string $message, int|string|null $id = null): HTTPResponse
     {
-        return $this->json($status, ['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => $code, 'message' => $message]]);
+        return $this->json($status, [
+            'jsonrpc' => '2.0',
+            'id' => $id,
+            'error' => ['code' => $code, 'message' => $message],
+        ]);
     }
 
     private function json(int $status, array $body): HTTPResponse

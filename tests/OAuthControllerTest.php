@@ -2,14 +2,12 @@
 
 namespace Hudhaifas\MCP\Tests;
 
-use Hudhaifas\MCP\Controller\MCPController;
-use Hudhaifas\MCP\Controller\OAuthController;
-use Hudhaifas\MCP\Model\MCPKey;
-use Hudhaifas\MCP\Security\KeyAuthenticator;
+use Hudhaifas\MCP\Controllers\OAuthController;
+use Hudhaifas\MCP\Models\Connection;
 use Hudhaifas\MCP\Security\OAuthClient;
 use Hudhaifas\MCP\Tests\MCPControllerTest\EchoTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
-use Hudhaifas\MCP\Tests\OAuthControllerTest\BrokenLinkMetrics;
+use Hudhaifas\MCP\Tests\OAuthControllerTest\BrokenConnectionMetrics;
 use Hudhaifas\MCP\Tests\OAuthControllerTest\ConsentExtension;
 use Hudhaifas\MCP\ToolRegistry;
 use InvalidArgumentException;
@@ -31,7 +29,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 class OAuthControllerTest extends FunctionalTest
 {
     protected $usesDatabase = true;
-    protected static $required_extensions = [MCPKey::class => [ConsentExtension::class]];
+    protected static $required_extensions = [Connection::class => [ConsentExtension::class]];
     protected $autoFollowRedirection = false;
 
     private const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
@@ -46,12 +44,7 @@ class OAuthControllerTest extends FunctionalTest
         parent::setUp();
         $this->logOut();
         SecurityToken::enable();
-        Config::modify()->set(ToolRegistry::class, 'available_actions', ['Echo' => EchoTool::class, 'Change' => WriteTool::class]);
-        Config::modify()->set(Director::class, 'rules', [
-            'mcp//$Action' => MCPController::class,
-            'oauth2//$Action' => OAuthController::class,
-            '.well-known//$Action/$A/$B' => OAuthController::class,
-        ] + Director::config()->get('rules'));
+        Config::modify()->set(ToolRegistry::class, 'tools', ['Echo' => EchoTool::class, 'Change' => WriteTool::class]);
         WriteTool::$runs = 0;
         $this->client = $this->register(['client_name' => 'Claude', 'redirect_uris' => [self::REDIRECT]])['client_id'];
     }
@@ -134,13 +127,11 @@ class OAuthControllerTest extends FunctionalTest
 
     public function testAnAssistantFindsWhereToSignInFromTheRefusal(): void
     {
-        foreach (['mcp', 'mcp/call'] as $path) {
-            $refused = $this->mcp(null, 'ping', [], $path);
-            $this->assertSame(401, $refused->getStatusCode());
-            preg_match('/resource_metadata="([^"]+)"/', $refused->getHeader('WWW-Authenticate'), $found);
-            $resource = $this->json($this->get(Director::makeRelative($found[1])));
-            $this->assertSame(Director::absoluteURL($path), $resource['resource']);
-        }
+        $refused = $this->mcp(null);
+        $this->assertSame(401, $refused->getStatusCode());
+        preg_match('/resource_metadata="([^"]+)"/', $refused->getHeader('WWW-Authenticate'), $found);
+        $resource = $this->json($this->get(Director::makeRelative($found[1])));
+        $this->assertSame(Director::absoluteURL('mcp'), $resource['resource']);
         $this->assertStringNotContainsString('error=', $refused->getHeader('WWW-Authenticate'));
         $this->assertStringContainsString('error="invalid_token"', $this->mcp('wrong')->getHeader('WWW-Authenticate'));
 
@@ -148,12 +139,6 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame($server['issuer'], $resource['authorization_servers'][0]);
         $this->assertSame(['S256'], $server['code_challenge_methods_supported']);
         $this->assertSame(Director::absoluteURL('oauth2/token'), $server['token_endpoint']);
-    }
-
-    public function testWithoutItsRouteNothingPointsToIt(): void
-    {
-        Config::modify()->set(Director::class, 'rules', ['mcp//$Action' => MCPController::class]);
-        $this->assertSame('Bearer realm="mcp"', $this->mcp(null)->getHeader('WWW-Authenticate'));
     }
 
     public function testAMemberSignsInOnTheSitesOwnPageAndComesBack(): void
@@ -175,7 +160,7 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame('DENY', $page->getHeader('X-Frame-Options'));
     }
 
-    public function testALinkActsForItsMemberAndReadsOnlyUnlessTheyChose(): void
+    public function testAConnectionActsForItsMemberAndReadsOnlyUnlessTheyChose(): void
     {
         $sent = $this->answer('alice', []);
         $this->assertSame(['xyz', rtrim(Director::absoluteBaseURL(), '/')], [$sent['state'], $sent['iss']]);
@@ -214,22 +199,22 @@ class OAuthControllerTest extends FunctionalTest
     public function testAChoiceOfTheSitesOwnIsTheMembersToGiveAndTakeBack(): void
     {
         Config::modify()->set(OAuthController::class, 'consent_options', ['MayMeasure']);
-        $link = fn() => MCPKey::get()->find('OwnerID', $this->member('alice')->ID);
+        $connection = fn() => Connection::get()->find('OwnerID', $this->member('alice')->ID);
         $this->link('alice');
-        $this->assertFalse((bool) $link()->MayMeasure);
-        $link()->delete();
+        $this->assertFalse((bool) $connection()->MayMeasure);
+        $connection()->delete();
         $this->link('alice', ['MayMeasure' => '1']);
-        $this->assertTrue((bool) $link()->MayMeasure);
+        $this->assertTrue((bool) $connection()->MayMeasure);
 
         $this->logInAs($this->member('alice'));
         $this->assertStringContainsString('name="option" value="MayMeasure"', $this->get('oauth2/connections')->getBody());
-        $set = fn(string $option) => $this->post('oauth2/connections', ['ID' => $link()->ID, 'option' => $option, 'value' => '0', 'SecurityID' => SecurityToken::inst()->getValue()]);
+        $set = fn(string $option) => $this->post('oauth2/connections', ['ID' => $connection()->ID, 'option' => $option, 'value' => '0', 'SecurityID' => SecurityToken::inst()->getValue()]);
         // Never another column, and never a disconnection by mistake
         $set('Access');
-        $this->assertSame('Read', $link()->Access);
+        $this->assertSame('Read', $connection()->Access);
         $set('MayMeasure');
-        $this->assertFalse((bool) $link()->MayMeasure);
-        $this->assertTrue((bool) $link()->IsActive);
+        $this->assertFalse((bool) $connection()->MayMeasure);
+        $this->assertTrue((bool) $connection()->IsActive);
     }
 
     /** @return array[] what is asked, and the error, sent to the assistant or (400) shown to the member */
@@ -276,7 +261,7 @@ class OAuthControllerTest extends FunctionalTest
         $asked = $this->asked(['decision' => 'allow', 'member' => $this->member('alice')->ID, 'SecurityID' => SecurityToken::inst()->getValue()]);
         $this->logInAs($this->member('bob'));
         $this->assertSame(400, $this->post('oauth2/authorize', $asked)->getStatusCode());
-        $this->assertSame(0, MCPKey::get()->count());
+        $this->assertSame(0, Connection::get()->count());
     }
 
     public function testACodeIsForItsClientAndOnce(): void
@@ -307,7 +292,31 @@ class OAuthControllerTest extends FunctionalTest
         });
     }
 
-    public function testAUsedRefreshTokenEndsTheLink(): void
+    public function testAnAssistantThatRefreshesTwiceAtOnceStaysConnected(): void
+    {
+        $first = $this->link('alice');
+        $second = $this->json($this->refresh($first['refresh_token']));
+        $this->assertSame(400, $this->refresh($first['refresh_token'])->getStatusCode());
+        $this->assertSame(200, $this->mcp($second['access_token'])->getStatusCode());
+        $this->assertSame(200, $this->refresh($second['refresh_token'])->getStatusCode());
+    }
+
+    /** The moment is that of the token used last, not begun again for the older ones by each refresh */
+    public function testAnOlderRefreshTokenEndsTheConnectionAtOnce(): void
+    {
+        $first = $this->link('alice');
+        $second = $this->json($this->refresh($first['refresh_token']));
+        $this->assertSame(400, $this->refresh($first['refresh_token'])->getStatusCode());
+        DBDatetime::withFixedNow(DBDatetime::now()->getTimestamp() + 32, function () use ($first, $second) {
+            $third = $this->json($this->refresh($second['refresh_token']));
+            $this->assertSame(200, $this->mcp($third['access_token'])->getStatusCode());
+            $this->assertSame(400, $this->refresh($first['refresh_token'])->getStatusCode());
+            $this->assertSame(401, $this->mcp($third['access_token'])->getStatusCode());
+            $this->assertSame(400, $this->refresh($third['refresh_token'])->getStatusCode());
+        });
+    }
+
+    public function testAUsedRefreshTokenEndsTheConnection(): void
     {
         foreach ([1, 2] as $rotations) {
             $used = $current = $this->link('alice');
@@ -315,21 +324,33 @@ class OAuthControllerTest extends FunctionalTest
                 $current = $this->json($this->refresh($current['refresh_token']));
             }
             $this->assertSame(200, $this->mcp($current['access_token'])->getStatusCode());
-            $this->assertSame(400, $this->refresh($used['refresh_token'])->getStatusCode());
+            $later = DBDatetime::now()->getTimestamp() + 60;
+            DBDatetime::withFixedNow($later, function () use ($used) {
+                $this->assertSame(400, $this->refresh($used['refresh_token'])->getStatusCode());
+            });
             $this->assertSame(401, $this->mcp($current['access_token'])->getStatusCode());
             $this->assertSame(400, $this->refresh($current['refresh_token'])->getStatusCode());
         }
     }
 
-    /** One that amlineage.com gave before tokens had a family */
-    public function testAnOlderRefreshTokenIsTakenOnce(): void
+    public function testAnAdministratorEndsAConnectionForGood(): void
     {
         $tokens = $this->link('alice');
-        MCPKey::get()->first()->swap(['OAuthRefreshHash' => MCPKey::hashKey('older'), 'OAuthFamilyHash' => null]);
-        $new = $this->refresh('older');
-        $this->assertSame(200, $new->getStatusCode());
-        $this->assertSame(200, $this->refresh($this->json($new)['refresh_token'])->getStatusCode());
-        $this->assertSame(400, $this->refresh('older')->getStatusCode());
+        $id = Connection::get()->find('OwnerID', $this->member('alice')->ID)->ID;
+        $this->logInWithPermission('ADMIN');
+        $list = 'admin/mcp-connections/' . str_replace('\\', '-', Connection::class);
+        $this->assertStringNotContainsString('ImportForm', $this->get($list)->getBody());
+        $item = "$list/EditForm/field/" . str_replace('\\', '-', Connection::class) . "/item/$id";
+        $page = $this->get("$item/edit")->getBody();
+        $this->assertStringNotContainsString('action_doSave', $page);
+        $this->assertStringNotContainsString(Connection::get()->byID($id)->AccessHash, $page);
+        $sent = ['SecurityID' => SecurityToken::inst()->getValue()];
+        $this->post("$item/ItemEditForm", $sent + ['action_doSave' => 1, 'IsActive' => 0]);
+        $this->assertSame(200, $this->mcp($tokens['access_token'])->getStatusCode());
+        $this->post("$item/ItemEditForm", $sent + ['action_doDelete' => 1]);
+        $this->assertNull(Connection::get()->byID($id));
+        $this->assertSame(401, $this->mcp($tokens['access_token'])->getStatusCode());
+        $this->assertSame(400, $this->refresh($tokens['refresh_token'])->getStatusCode());
     }
 
     public function testAVerifierIsLongEnough(): void
@@ -340,30 +361,29 @@ class OAuthControllerTest extends FunctionalTest
         }
     }
 
+    /** The rest of /.well-known is the site's own, such as security.txt */
+    public function testOnlyItsOwnAddressesAreTaken(): void
+    {
+        $this->assertSame(404, $this->get('.well-known/security.txt')->getStatusCode());
+    }
+
     public function testAFailingExtensionDoesNotLoseTheTokens(): void
     {
-        OAuthController::add_extension(BrokenLinkMetrics::class);
+        OAuthController::add_extension(BrokenConnectionMetrics::class);
         try {
             $tokens = $this->link('alice');
             $this->assertSame(200, $this->mcp($tokens['access_token'])->getStatusCode());
             $this->assertSame(200, $this->post('oauth2/revoke', ['token' => $tokens['access_token']])->getStatusCode());
         } finally {
-            OAuthController::remove_extension(BrokenLinkMetrics::class);
+            OAuthController::remove_extension(BrokenConnectionMetrics::class);
         }
-    }
-
-    public function testATokenIsNotAKey(): void
-    {
-        Config::modify()->set(KeyAuthenticator::class, 'allow_query_key', true);
-        $token = $this->link('alice')['access_token'];
-        $this->assertSame(401, $this->mcp(null, 'ping', [], "mcp?key=$token")->getStatusCode());
     }
 
     public function testDisconnecting(): void
     {
         $alice = $this->link('alice');
         $bob = $this->link('bob');
-        $id = MCPKey::get()->find('OwnerID', $this->member('alice')->ID)->ID;
+        $id = Connection::get()->find('OwnerID', $this->member('alice')->ID)->ID;
         $disconnect = fn() => $this->post('oauth2/connections', ['ID' => $id, 'SecurityID' => SecurityToken::inst()->getValue()]);
 
         // Only their own
@@ -383,7 +403,7 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(401, $this->mcp($bob['access_token'])->getStatusCode());
     }
 
-    public function testALinkEndsWithItsMember(): void
+    public function testAConnectionEndsWithItsMember(): void
     {
         $tokens = $this->link('alice');
         $this->member('alice')->delete();
@@ -401,12 +421,12 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(401, $this->mcp($tokens['access_token'])->getStatusCode());
         $this->assertSame(400, $this->refresh($tokens['refresh_token'])->getStatusCode());
         $this->assertSame(400, $this->exchange($code)->getStatusCode());
-        $this->assertSame(1, MCPKey::get()->filter('IsActive', true)->count());
+        $this->assertSame(1, Connection::get()->filter('IsActive', true)->count());
     }
 
-    public function testALinkMakesSoManyChangesAnHour(): void
+    public function testAConnectionMakesSoManyChangesAnHour(): void
     {
-        Config::modify()->set(MCPKey::class, 'write_limit', 2);
+        Config::modify()->set(Connection::class, 'write_limit', 2);
         $tokens = $this->link('alice', ['access' => 'Write']);
         $token = $tokens['access_token'];
         $this->tool($token, 'Change');
@@ -438,9 +458,12 @@ class OAuthControllerTest extends FunctionalTest
     public function testAnAddressThatCouldBeAnothersIsRefused(): void
     {
         $this->logInAs($this->member('alice'));
-        foreach (['https://evil.example\\@claude.ai/cb', 'https://evil.example@claude.ai/cb', 'https://claude.ai\\.evil.example/cb', "https://claude.ai\t.evil.example/cb",
+        $refused = [
+            'https://evil.example\\@claude.ai/cb', 'https://evil.example@claude.ai/cb', 'https://claude.ai\\.evil.example/cb', "https://claude.ai\t.evil.example/cb",
             "https://claude.ai/cb\n", 'https://claude.ai /cb', 'https:\\\\claude.ai/cb', 'https:/claude.ai/cb', 'https://claude.ai%2F.evil.example/cb', 'https://claude.ai/cb#x',
-            'https://claude.ai/كلود', 'javascript:alert(1)', 'http://localhost.evil.example/cb', 'http://localhost@evil.example/cb'] as $uri) {
+            'https://claude.ai/كلود', 'javascript:alert(1)', 'http://localhost.evil.example/cb', 'http://localhost@evil.example/cb',
+        ];
+        foreach ($refused as $uri) {
             $this->assertArrayHasKey('error', $this->register(['client_name' => 'Claude', 'redirect_uris' => [$uri]]), $uri);
             // Nor by a client_id written by hand
             $id = 'dcr.' . OAuthClient::encode(json_encode(['n' => 'Claude', 'r' => [$uri]]));
@@ -449,6 +472,26 @@ class OAuthControllerTest extends FunctionalTest
         }
         foreach ([self::REDIRECT, 'https://chatgpt.com/connector/oauth/aB-1_2', 'https://x.example:8443/cb?a=b&c=%20', 'http://127.0.0.1:33418/', 'http://[::1]:9/cb', 'http://localhost/cb'] as $uri) {
             $this->assertArrayHasKey('client_id', $this->register(['redirect_uris' => [$uri]]), $uri);
+        }
+    }
+
+    /** Claude Code's document names http://localhost/callback, and it listens on another port each time */
+    public function testOnlyThePortOfTheMembersOwnComputerMayDiffer(): void
+    {
+        $this->logInAs($this->member('alice'));
+        $registered = ['http://localhost/callback', 'http://127.0.0.1/callback', 'https://claude.ai/cb'];
+        $client = $this->register(['client_name' => 'Claude Code', 'redirect_uris' => $registered])['client_id'];
+        $status = fn(string $uri) => $this->open(['client_id' => $client, 'redirect_uri' => $uri])->getStatusCode();
+        foreach (['http://localhost:3118/callback', 'http://127.0.0.1:5/callback', 'https://claude.ai/cb'] as $good) {
+            $this->assertSame(200, $status($good), $good);
+        }
+        foreach (
+            [
+                'http://localhost:3118/other', 'http://[::1]:5/callback', 'https://claude.ai:8443/cb',
+                'http://localhost:3118@evil.example/callback', 'http://localhost:x/callback',
+            ] as $bad
+        ) {
+            $this->assertSame(400, $status($bad), $bad);
         }
     }
 

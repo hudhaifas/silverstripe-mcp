@@ -21,6 +21,6 @@ class WriteTool extends Tool implements TestOnly
     {
         self::$runs++;
 
-        return ['Key' => Grant::current()->key->Title];
+        return ['Connection' => Grant::current()->connection->Title];
     }
 }

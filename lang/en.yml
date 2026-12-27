@@ -1,13 +1,10 @@
 en:
-  Hudhaifas\MCP\Model\MCPKey:
-    TITLE_LABEL: "Title"
-    IS_ACTIVE_LABEL: "Is Active"
-    EXPIRES_AT_LABEL: "Expires At"
-  Hudhaifas\MCP\Controller\OAuthController:
+  Hudhaifas\MCP\Controllers\OAuthController:
     TITLE: "Connected assistants"
     SIGN_IN: "Sign in to connect the assistant to your account."
     CONSENT_TITLE: "Connect {client} to {site}"
     SIGNED_IN_AS: "Signed in as {member}"
+    BACK_TO: "Then you go back to {host}"
     UNKNOWN_HOST: "We don't recognise this application ({host}). Connect it only if you started this yourself."
     CHOOSE: "What it may do"
     Read: "Read only"

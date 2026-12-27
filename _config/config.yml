@@ -1,7 +1,14 @@
 ---
 Name: silverstripe-mcp
+After:
+  - '#rootroutes'
+  - '#coreroutes'
 ---
-# Keys saved while the module was hudhaifas/silverstripe-gpt-actions
-SilverStripe\Dev\Command\DbBuild:
-  classname_value_remapping:
-    'GptActions\Model\GPTKey': 'Hudhaifas\MCP\Model\MCPKey'
+SilverStripe\Control\Director:
+  rules:
+    'mcp//$Action': 'Hudhaifas\MCP\Controllers\MCPController'
+    'oauth2//$Action': 'Hudhaifas\MCP\Controllers\OAuthController'
+    # Only these three: the rest of /.well-known is the site's
+    '.well-known//oauth-authorization-server': 'Hudhaifas\MCP\Controllers\OAuthController'
+    '.well-known//oauth-protected-resource': 'Hudhaifas\MCP\Controllers\OAuthController'
+    '.well-known//openai-apps-challenge': 'Hudhaifas\MCP\Controllers\OAuthController'

@@ -1,8 +1,8 @@
 <?php
 
-namespace Hudhaifas\MCP\Admin;
+namespace Hudhaifas\MCP\Admins;
 
-use Hudhaifas\MCP\Model\Connection;
+use Hudhaifas\MCP\Models\Connection;
 use SilverStripe\Admin\ModelAdmin;
 
 /** The assistants that members connected, for an administrator to see and to turn off */

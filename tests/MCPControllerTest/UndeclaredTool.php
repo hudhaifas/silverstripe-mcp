@@ -13,7 +13,7 @@ class UndeclaredTool extends Tool implements TestOnly
         return ['description' => 'Says nothing of its level.'];
     }
 
-    public static function run(array $params)
+    public static function run(array $params): array|string
     {
         return [];
     }

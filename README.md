@@ -24,25 +24,52 @@ composer require hudhaifas/silverstripe-mcp
 Composer asks whether to trust the plugin of `php-http/discovery`, which the SDK needs as a library only: answer no, or put
 `"php-http/discovery": false` under `config.allow-plugins`.
 
-Turn it on with its routes, in your site's `_config`:
-
-```yaml
----
-Name: my-mcp
-After: '*'
----
-SilverStripe\Control\Director:
-  rules:
-    'mcp//$Action': 'Hudhaifas\MCP\Controller\MCPController'
-    'oauth2//$Action': 'Hudhaifas\MCP\Controller\OAuthController'
-    '.well-known//$Action/$A': 'Hudhaifas\MCP\Controller\OAuthController'
-```
-
 Then build the database:
 
 ```bash
 vendor/bin/sake db:build --flush
 ```
+
+That is all: `/mcp` answers, members can sign in and connect an assistant, and `/oauth2/connections` lists what they connected.
+What is left for your site is its tools, and its name.
+
+The module's configuration is named `silverstripe-mcp`. A module or site that changes it loads after it:
+
+```yaml
+---
+Name: my-mcp
+After: '#silverstripe-mcp'
+---
+Hudhaifas\MCP\Controllers\MCPController:
+  server_title: 'Stamp collectors'
+Hudhaifas\MCP\ToolRegistry:
+  tools:
+    GetStamp: GetStampTool
+```
+
+On Apache, check that `/.well-known/oauth-protected-resource` answers. Some hosts refuse every address that starts with a dot
+before Silverstripe sees it, and assistants look for the sign in there.
+
+---
+
+## 🔗 Connecting an assistant
+
+Your server needs no listing in a directory and no review: a member gives the assistant its address, `https://your-site.com/mcp`,
+and signs in to your site when asked. There is no client ID, secret or key to fill in.
+
+| | |
+| --- | --- |
+| **Claude** (web, desktop, mobile) | *Customize → Connectors → + Add → Add custom connector*, then the address. On Team and Enterprise an owner adds it first, in *Organization settings → Connectors*. [Claude's help](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors) |
+| **Claude Code** | `claude mcp add --transport http my-site https://your-site.com/mcp`, then `/mcp` to sign in |
+| **ChatGPT** (web) | *Plugins → + → Add custom MCP server*, the address, and OAuth. It may need developer mode, or a workspace's administrator to allow it. [OpenAI's guide](https://developers.openai.com/api/docs/guides/developer-mode) |
+| **Another client** | The address, with Streamable HTTP and OAuth. It is sent back to an `https` address, or to `http` on `localhost` |
+
+Claude and ChatGPT connect from their own servers, so the site must be on the public internet, with `https` on its usual port and
+no redirect to another host (from `your-site.com` to `www`, say: give the final address). A firewall must let them reach `/mcp`,
+`/oauth2` and `/.well-known`.
+
+To list it in their directories later, the same server serves: OpenAI's check of your domain is
+`Hudhaifas\MCP\Controllers\OAuthController.openai_challenge`.
 
 ---
 
@@ -67,7 +94,7 @@ class GetStampTool extends Tool
         ];
     }
 
-    public static function run(array $params)
+    public static function run(array $params): array
     {
         $stamp = Stamp::get()->byID($params['ID']);
         if (!$stamp || !$stamp->canView()) {
@@ -109,8 +136,6 @@ The server also checks the arguments against `parameters`, the same JSON Schema 
 
 ### Members who connect their own assistant
 
-A member adds your `/mcp` address in Claude or ChatGPT, signs in, and agrees.
-
 Signing in is Silverstripe's own page (`Security/login`), so whatever your site has there works: email and password, Google,
 Facebook, or one you add later. There is nothing to set up for it here. Signing in with another site needs
 `SilverStripe\Control\Session.cookie_samesite: Lax`, as it does without this module.
@@ -119,11 +144,11 @@ The assistant then acts as that member, with their rights, and the member discon
 agree to is yours to say:
 
 ```yaml
-Hudhaifas\MCP\Controller\OAuthController:
+Hudhaifas\MCP\Controllers\OAuthController:
   allow_write: true                   # false: a member may only let an assistant read
   policy_link: '/privacy'
   consent_options: ['MayMeasure']     # your own choices: tracking, cookies, anything
-Hudhaifas\MCP\Model\Connection:
+Hudhaifas\MCP\Models\Connection:
   write_limit: 500                    # the changes a connection may make in an hour
   admin_write_limit: 1500
 ```
@@ -135,9 +160,9 @@ Hudhaifas\MCP\Model\Connection:
   ticked for them, and can take back at `/oauth2/connections`. The module only keeps the answer: your code reads it, from
   `Grant::current()->connection->MayMeasure`, before it does what it asked about.
 * **The words** are in the language files, for you to replace: `Write_HELP` says what editing means on your site, and
-  `MayMeasure` and `MayMeasure_HELP` are your own choice's, all under `Hudhaifas\MCP\Controller\OAuthController`.
+  `MayMeasure` and `MayMeasure_HELP` are your own choice's, all under `Hudhaifas\MCP\Controllers\OAuthController`.
 * **The look** is your theme's, inside the template of your sign in page. To change the page itself, copy
-  `templates/Hudhaifas/MCP/Controller/Layout/OAuthController_consent.ss` to your theme.
+  `templates/Hudhaifas/MCP/Controllers/Layout/OAuthController_consent.ss` to your theme.
 
 An extension of `OAuthController` may implement `onAfterLink($connection)` and `onAfterUnlink($connection)`.
 
@@ -145,11 +170,11 @@ An extension of `OAuthController` may implement `onAfterLink($connection)` and `
 
 ## 🔌 The MCP server
 
-The address to give the assistant is `/mcp`. It is for assistants' servers and programs: a request from a page in a browser is
+`/mcp` is for assistants' servers and programs: a request from a page in a browser is
 refused.
 
 ```yaml
-Hudhaifas\MCP\Controller\MCPController:
+Hudhaifas\MCP\Controllers\MCPController:
   server_name: 'stamps'
   server_title: 'Stamp collectors'
   instructions: 'A catalogue of stamps. Titles are in the language of the country.'
@@ -175,7 +200,7 @@ npx @modelcontextprotocol/inspector
 
 ## 📜 License
 
-MIT
+[MIT](LICENSE)
 
 ---
 

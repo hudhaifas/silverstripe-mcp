@@ -1,6 +1,6 @@
 <?php
 
-namespace Hudhaifas\MCP\Model;
+namespace Hudhaifas\MCP\Models;
 
 use Hudhaifas\MCP\ToolException;
 use SilverStripe\ORM\DB;
@@ -13,6 +13,8 @@ use SilverStripe\Security\Permission;
 /**
  * An assistant that a member connected to their account, by signing in and agreeing (OAuthController). It acts as that
  * member. Its tokens are kept as hashes, and change only through swap().
+ *
+ * @method Member Owner()
  */
 class Connection extends DataObject
 {
@@ -51,8 +53,8 @@ class Connection extends DataObject
 
     /**
      * @config
-     * How many changes a connection may make in an hour, and one whose member is an administrator. A call of a tool that changes
-     * data is one, or as many as the items of the list the tool names in describe()'s `counts`
+     * How many changes a connection may make in an hour, and one whose member is an administrator. A call of a tool
+     * that changes data is one, or as many as the items of the list the tool names in describe()'s `counts`
      */
     private static $write_limit = 500;
     private static $admin_write_limit = 1500;
@@ -83,7 +85,7 @@ class Connection extends DataObject
     public function getCMSFields()
     {
         $fields = parent::getCMSFields();
-        $fields->removeByName(array_diff(array_keys(self::config()->get('db')), ['Title', 'IsActive', 'Access']));
+        $fields->removeByName(array_diff(array_keys(static::config()->get('db')), ['Title', 'IsActive', 'Access']));
         foreach (['Title', 'Access', 'OwnerID'] as $name) {
             $fields->makeFieldReadonly($name);
         }
@@ -100,8 +102,8 @@ class Connection extends DataObject
     }
 
     /**
-     * Sets columns in one statement, and only while the $where columns still hold their values: of two requests with the
-     * same code or refresh token, one changes the row. A write() of a connection read a moment earlier could put
+     * Sets columns in one statement, and only while the $where columns still hold their values: of two requests with
+     * the same code or refresh token, one changes the row. A write() of a connection read a moment earlier could put
      * back a token that was just revoked.
      *
      * @return bool whether it changed
@@ -112,11 +114,12 @@ class Connection extends DataObject
         foreach ($set as $column => $value) {
             $assign["\"$column\""] = $value;
         }
+        $table = static::getSchema()->tableName(Connection::class);
         $conditions = [];
         foreach (['ID' => $this->ID] + $where as $column => $value) {
-            $conditions["\"MCPConnection\".\"$column\" = ?"] = $value;
+            $conditions["\"$table\".\"$column\" = ?"] = $value;
         }
-        SQLUpdate::create('"MCPConnection"', $assign, $conditions)->execute();
+        SQLUpdate::create("\"$table\"", $assign, $conditions)->execute();
 
         return DB::affected_rows() === 1;
     }
@@ -128,16 +131,22 @@ class Connection extends DataObject
      */
     public function spend(int $cost): void
     {
-        $limit = (int) self::config()->get(Permission::checkMember($this->Owner(), 'ADMIN') ? 'admin_write_limit' : 'write_limit');
+        $isAdmin = Permission::checkMember($this->Owner(), 'ADMIN');
+        $limit = (int) static::config()->get($isAdmin ? 'admin_write_limit' : 'write_limit');
         $hour = date('Y-m-d H:00:00', DBDatetime::now()->getTimestamp());
         // MySQL assigns left to right: the count is worked out against the hour as it was, then the hour is set
+        $table = static::getSchema()->tableName(Connection::class);
         DB::prepared_query(
-            'UPDATE "MCPConnection" SET "WriteCount" = CASE WHEN "WriteSince" = ? THEN "WriteCount" + ? ELSE ? END, "WriteSince" = ?'
+            "UPDATE \"$table\""
+            . ' SET "WriteCount" = CASE WHEN "WriteSince" = ? THEN "WriteCount" + ? ELSE ? END, "WriteSince" = ?'
             . ' WHERE "ID" = ? AND ? <= ? AND ("WriteSince" IS NULL OR "WriteSince" <> ? OR "WriteCount" + ? <= ?)',
             [$hour, $cost, $cost, $hour, $this->ID, $cost, $limit, $hour, $cost, $limit]
         );
         if (DB::affected_rows() !== 1) {
-            throw new ToolException("This connection may make $limit changes an hour, and this would pass it. Nothing was saved: continue later, or on the site.");
+            throw new ToolException(
+                "This connection may make $limit changes an hour, and this would pass it."
+                . ' Nothing was saved: continue later, or on the site.'
+            );
         }
     }
 }

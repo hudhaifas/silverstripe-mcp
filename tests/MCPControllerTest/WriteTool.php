@@ -17,7 +17,7 @@ class WriteTool extends Tool implements TestOnly
             'parameters' => ['Items' => ['type' => 'array', 'items' => ['type' => 'integer']]], 'counts' => 'Items'];
     }
 
-    public static function run(array $params)
+    public static function run(array $params): array|string
     {
         self::$runs++;
 

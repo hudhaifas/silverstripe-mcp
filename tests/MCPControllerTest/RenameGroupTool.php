@@ -18,7 +18,7 @@ class RenameGroupTool extends Tool implements TestOnly
         ]];
     }
 
-    public static function run(array $params)
+    public static function run(array $params): array|string
     {
         $group = Group::get()->byID($params['ID']);
         if (!$group || !$group->canEdit()) {

@@ -25,9 +25,9 @@ class ToolRegistry
     public static function toolsFor(Grant $grant): array
     {
         $tools = [];
-        foreach (array_filter(self::config()->get('tools')) as $name => $class) {
+        foreach (array_filter(static::config()->get('tools')) as $name => $class) {
             $about = $class::describe();
-            if (in_array($name, self::config()->get('admin_only'), true)) {
+            if (in_array($name, static::config()->get('admin_only'), true)) {
                 $about['admin'] = true;
             }
             if ($grant->allows($about)) {

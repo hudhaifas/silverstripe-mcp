@@ -2,9 +2,9 @@
 
 namespace Hudhaifas\MCP\Tests;
 
-use Hudhaifas\MCP\Controller\MCPController;
-use Hudhaifas\MCP\Controller\OAuthController;
-use Hudhaifas\MCP\Model\Connection;
+use Hudhaifas\MCP\Controllers\MCPController;
+use Hudhaifas\MCP\Controllers\OAuthController;
+use Hudhaifas\MCP\Models\Connection;
 use Hudhaifas\MCP\Security\OAuthClient;
 use Hudhaifas\MCP\Tests\MCPControllerTest\EchoTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
@@ -46,11 +46,6 @@ class OAuthControllerTest extends FunctionalTest
         $this->logOut();
         SecurityToken::enable();
         Config::modify()->set(ToolRegistry::class, 'tools', ['Echo' => EchoTool::class, 'Change' => WriteTool::class]);
-        Config::modify()->set(Director::class, 'rules', [
-            'mcp//$Action' => MCPController::class,
-            'oauth2//$Action' => OAuthController::class,
-            '.well-known//$Action/$A' => OAuthController::class,
-        ] + Director::config()->get('rules'));
         WriteTool::$runs = 0;
         $this->client = $this->register(['client_name' => 'Claude', 'redirect_uris' => [self::REDIRECT]])['client_id'];
     }
@@ -298,6 +293,15 @@ class OAuthControllerTest extends FunctionalTest
         });
     }
 
+    public function testAnAssistantThatRefreshesTwiceAtOnceStaysConnected(): void
+    {
+        $first = $this->link('alice');
+        $second = $this->json($this->refresh($first['refresh_token']));
+        $this->assertSame(400, $this->refresh($first['refresh_token'])->getStatusCode());
+        $this->assertSame(200, $this->mcp($second['access_token'])->getStatusCode());
+        $this->assertSame(200, $this->refresh($second['refresh_token'])->getStatusCode());
+    }
+
     public function testAUsedRefreshTokenEndsTheLink(): void
     {
         foreach ([1, 2] as $rotations) {
@@ -306,7 +310,10 @@ class OAuthControllerTest extends FunctionalTest
                 $current = $this->json($this->refresh($current['refresh_token']));
             }
             $this->assertSame(200, $this->mcp($current['access_token'])->getStatusCode());
-            $this->assertSame(400, $this->refresh($used['refresh_token'])->getStatusCode());
+            $later = DBDatetime::now()->getTimestamp() + 60;
+            DBDatetime::withFixedNow($later, function () use ($used) {
+                $this->assertSame(400, $this->refresh($used['refresh_token'])->getStatusCode());
+            });
             $this->assertSame(401, $this->mcp($current['access_token'])->getStatusCode());
             $this->assertSame(400, $this->refresh($current['refresh_token'])->getStatusCode());
         }
@@ -318,6 +325,23 @@ class OAuthControllerTest extends FunctionalTest
             $code = $this->answer('alice', ['code_challenge' => OAuthClient::encode(hash('sha256', $verifier, true))])['code'];
             $this->assertSame(400, $this->exchange($code, ['code_verifier' => $verifier])->getStatusCode(), $verifier);
         }
+    }
+
+    /** The rest of /.well-known is the site's own, such as security.txt */
+    public function testOnlyItsOwnAddressesAreTaken(): void
+    {
+        $rules = array_filter(
+            Director::config()->get('rules'),
+            fn($rule) => is_string($rule) && str_starts_with($rule, 'Hudhaifas')
+        );
+        $this->assertSame([
+            'mcp//$Action',
+            'oauth2//$Action',
+            '.well-known//oauth-authorization-server',
+            '.well-known//oauth-protected-resource',
+            '.well-known//openai-apps-challenge',
+        ], array_keys($rules));
+        $this->assertSame(404, $this->get('.well-known/security.txt')->getStatusCode());
     }
 
     public function testAFailingExtensionDoesNotLoseTheTokens(): void
@@ -417,9 +441,12 @@ class OAuthControllerTest extends FunctionalTest
     public function testAnAddressThatCouldBeAnothersIsRefused(): void
     {
         $this->logInAs($this->member('alice'));
-        foreach (['https://evil.example\\@claude.ai/cb', 'https://evil.example@claude.ai/cb', 'https://claude.ai\\.evil.example/cb', "https://claude.ai\t.evil.example/cb",
+        $refused = [
+            'https://evil.example\\@claude.ai/cb', 'https://evil.example@claude.ai/cb', 'https://claude.ai\\.evil.example/cb', "https://claude.ai\t.evil.example/cb",
             "https://claude.ai/cb\n", 'https://claude.ai /cb', 'https:\\\\claude.ai/cb', 'https:/claude.ai/cb', 'https://claude.ai%2F.evil.example/cb', 'https://claude.ai/cb#x',
-            'https://claude.ai/كلود', 'javascript:alert(1)', 'http://localhost.evil.example/cb', 'http://localhost@evil.example/cb'] as $uri) {
+            'https://claude.ai/كلود', 'javascript:alert(1)', 'http://localhost.evil.example/cb', 'http://localhost@evil.example/cb',
+        ];
+        foreach ($refused as $uri) {
             $this->assertArrayHasKey('error', $this->register(['client_name' => 'Claude', 'redirect_uris' => [$uri]]), $uri);
             // Nor by a client_id written by hand
             $id = 'dcr.' . OAuthClient::encode(json_encode(['n' => 'Claude', 'r' => [$uri]]));
@@ -428,6 +455,26 @@ class OAuthControllerTest extends FunctionalTest
         }
         foreach ([self::REDIRECT, 'https://chatgpt.com/connector/oauth/aB-1_2', 'https://x.example:8443/cb?a=b&c=%20', 'http://127.0.0.1:33418/', 'http://[::1]:9/cb', 'http://localhost/cb'] as $uri) {
             $this->assertArrayHasKey('client_id', $this->register(['redirect_uris' => [$uri]]), $uri);
+        }
+    }
+
+    /** Claude Code's document names http://localhost/callback, and it listens on another port each time */
+    public function testOnlyThePortOfTheMembersOwnComputerMayDiffer(): void
+    {
+        $this->logInAs($this->member('alice'));
+        $registered = ['http://localhost/callback', 'http://127.0.0.1/callback', 'https://claude.ai/cb'];
+        $client = $this->register(['client_name' => 'Claude Code', 'redirect_uris' => $registered])['client_id'];
+        $status = fn(string $uri) => $this->open(['client_id' => $client, 'redirect_uri' => $uri])->getStatusCode();
+        foreach (['http://localhost:3118/callback', 'http://127.0.0.1:5/callback', 'https://claude.ai/cb'] as $good) {
+            $this->assertSame(200, $status($good), $good);
+        }
+        foreach (
+            [
+                'http://localhost:3118/other', 'http://[::1]:5/callback', 'https://claude.ai:8443/cb',
+                'http://localhost:3118@evil.example/callback', 'http://localhost:x/callback',
+            ] as $bad
+        ) {
+            $this->assertSame(400, $status($bad), $bad);
         }
     }
 

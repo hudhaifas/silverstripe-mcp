@@ -2,9 +2,9 @@
 
 namespace Hudhaifas\MCP\Tests;
 
-use Hudhaifas\MCP\Controller\MCPController;
+use Hudhaifas\MCP\Controllers\MCPController;
 use Hudhaifas\MCP\Grant;
-use Hudhaifas\MCP\Model\Connection;
+use Hudhaifas\MCP\Models\Connection;
 use Hudhaifas\MCP\Tests\MCPControllerTest\AdminTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\BrokenMetrics;
 use Hudhaifas\MCP\Tests\MCPControllerTest\BrokenTool;
@@ -42,8 +42,6 @@ class MCPControllerTest extends FunctionalTest
             'AdminChange' => WriteTool::class,
         ]);
         Config::modify()->set(ToolRegistry::class, 'admin_only', ['AdminChange']);
-        // The site's own line of configuration, ahead of the CMS's catch-all
-        Config::modify()->set(Director::class, 'rules', ['mcp//$Action' => MCPController::class] + Director::config()->get('rules'));
         WriteTool::$runs = 0;
         Config::modify()->set(MCPController::class, 'server_name', 'stamps');
         Config::modify()->set(MCPController::class, 'server_title', 'Stamp collectors');
@@ -252,17 +250,21 @@ class MCPControllerTest extends FunctionalTest
     public function testArgumentsAreCheckedAgainstTheListedSchema(): void
     {
         $token = $this->connect('k');
-        foreach ([
+        foreach (
+            [
             ['Times' => 3], ['Any' => 5], ['Any' => true], ['Size' => 2], ['Note' => 'x'], ['Place' => ['City' => 'x', 'Floor' => 3]], ['Code' => 5], ['Code' => 'AB'], ['Place' => ['City' => 'x', 'Tags' => []]],
-        ] as $good) {
+            ] as $good
+        ) {
             $answer = $this->tool($token, 'Echo', ['Text' => 'x'] + $good);
             $this->assertSame(current($good), $answer['result']['structuredContent'][key($good)] ?? $answer);
         }
-        foreach ([
+        foreach (
+            [
             ['Text' => 'x', 'Any' => 'x'], ['Text' => 'x', 'Size' => 3], ['Text' => 'x', 'Note' => 1], ['Text' => 'x', 'Place' => ['City' => 'x', 'Floor' => 'top']],
             [], ['Text' => 5], ['Text' => 'x', 'Times' => 99], ['Text' => 'x', 'Other' => 1], ['Text' => 'x', 'Code' => 'ab'],
             ['Text' => 'x', 'Place' => []], ['Text' => 'x', 'Place' => (object) []], ['Text' => 'x', 'Place' => ['City' => 'x', 'Tags' => ['a' => 'b']]],
-        ] as $bad) {
+            ] as $bad
+        ) {
             $this->assertSame(-32602, $this->tool($token, 'Echo', $bad)['error']['code'] ?? null, json_encode($bad));
         }
     }
@@ -270,11 +272,13 @@ class MCPControllerTest extends FunctionalTest
     public function testOnlyWhatIsMeantForPeopleIsTold(): void
     {
         $token = $this->connect('k');
-        foreach ([
+        foreach (
+            [
             'refuse' => 'You may not see this record.',
             'break' => 'The tool failed.',
             'bytes' => 'The result could not be encoded.',
-        ] as $text => $said) {
+            ] as $text => $said
+        ) {
             $result = $this->tool($token, 'Echo', ['Text' => $text])['result'];
             $this->assertTrue($result['isError'], $text);
             $this->assertSame($said, $result['content'][0]['text']);

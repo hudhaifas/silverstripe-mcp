@@ -12,7 +12,7 @@ class AdminTool extends Tool implements TestOnly
         return ['readOnly' => true, 'admin' => true, 'description' => 'For administrators.'];
     }
 
-    public static function run(array $params)
+    public static function run(array $params): array|string
     {
         return 'done';
     }

@@ -1,6 +1,6 @@
 <?php
 
-namespace Hudhaifas\MCP\Controller;
+namespace Hudhaifas\MCP\Controllers;
 
 use Hudhaifas\MCP\Grant;
 use Hudhaifas\MCP\ToolRegistry;
@@ -23,19 +23,17 @@ use SilverStripe\Core\Manifest\ModuleResourceLoader;
 use Throwable;
 
 /**
- * The Model Context Protocol server over the registered tools, for ChatGPT, Claude or any other MCP client. The protocol is
- * the official PHP SDK's (mcp/sdk); this gives it the tools the request's member may use, and the site's name.
+ * The Model Context Protocol server over the registered tools, for ChatGPT, Claude or any other MCP client. The
+ * protocol is the official PHP SDK's (mcp/sdk); this gives it the tools the request's member may use, and the site's
+ * name.
  *
  * POST /mcp: every request needs a member's access token (OAuthController)
  *
  * Each request has one JSON answer: no sessions, and no streams of progress.
  *
- * A site turns it on with a route, and says what it is in configuration:
+ * A site says what it is in configuration:
  *
- *   SilverStripe\Control\Director:
- *     rules:
- *       'mcp//$Action': 'Hudhaifas\MCP\Controller\MCPController'
- *   Hudhaifas\MCP\Controller\MCPController:
+ *   Hudhaifas\MCP\Controllers\MCPController:
  *     server_name: 'my-site'
  *     server_title: 'My Site'
  *     instructions: 'What the site is and what its records are.'
@@ -47,7 +45,10 @@ class MCPController extends Controller
     /** @config The server's name for programs */
     private static $server_name = 'silverstripe';
 
-    /** @config The name and version people see, and the icons as [src, mimeType, sizes], src a URL or 'vendor/module: path' */
+    /**
+     * @config
+     * The name and version people see, and the icons as [src, mimeType, sizes], src a URL or 'vendor/module: path'
+     */
     private static $server_title = 'Silverstripe';
     private static $server_version = '1.0.0';
     private static $server_icons = [];
@@ -78,14 +79,14 @@ class MCPController extends Controller
                     ->addHeader('WWW-Authenticate', OAuthController::challenge($request));
             }
         } catch (Throwable $e) {
-            self::log($e);
+            MCPController::log($e);
             $response = $this->error(500, -32603, 'Internal error.');
         }
         try {
             $this->extend('onAfterMcpRequest', $request, $response, $grant, $started);
         } catch (Throwable $e) {
             // The tool has run: a failure here must not read as its own, or the assistant would do it again
-            self::log($e);
+            MCPController::log($e);
         }
 
         return $response;
@@ -151,7 +152,11 @@ class MCPController extends Controller
 
     private function error(int $status, int $code, string $message, int|string|null $id = null): HTTPResponse
     {
-        return $this->json($status, ['jsonrpc' => '2.0', 'id' => $id, 'error' => ['code' => $code, 'message' => $message]]);
+        return $this->json($status, [
+            'jsonrpc' => '2.0',
+            'id' => $id,
+            'error' => ['code' => $code, 'message' => $message],
+        ]);
     }
 
     private function json(int $status, array $body): HTTPResponse

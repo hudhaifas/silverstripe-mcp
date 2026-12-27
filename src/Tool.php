@@ -9,8 +9,8 @@ namespace Hudhaifas\MCP;
  *     tools:
  *       GetArticle: MyArticleTool
  *
- * The server checks the tool's level (readOnly, admin) and the arguments before run(). Whether this member may see or change
- * this record is the tool's own check, with canView() and canEdit() as anywhere in Silverstripe.
+ * The server checks the tool's level (readOnly, admin) and the arguments before run(). Whether this member may see or
+ * change this record is the tool's own check, with canView() and canEdit() as anywhere in Silverstripe.
  */
 abstract class Tool
 {
@@ -19,7 +19,8 @@ abstract class Tool
      *
      *   description  what it does and answers, for the assistant to choose by
      *   title        the name people see; made from the name when left out
-     *   readOnly     true: only reads. Anything else, or left out, is a tool that changes data: only a connection that may write has it
+     *   readOnly     true: only reads. Anything else, or left out, is a tool that changes data, and only a connection
+     *                that may write has it
      *   admin        true: listed and run only for an administrator
      *   destructive  true: overwrites or removes what was there
      *   idempotent   true: the same call again changes nothing more
@@ -33,5 +34,5 @@ abstract class Tool
      * Does it, with the arguments as checked against describe(). The answer is an array or a string; a failure the
      * person should read is a ToolException.
      */
-    abstract public static function run(array $params);
+    abstract public static function run(array $params): array|string;
 }

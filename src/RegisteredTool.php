@@ -22,8 +22,11 @@ class RegisteredTool implements ToolHandlerInterface
      * @param string $class a Tool
      * @param array $about its describe()
      */
-    public function __construct(private readonly string $name, private readonly string $class, private readonly array $about)
-    {
+    public function __construct(
+        private readonly string $name,
+        private readonly string $class,
+        private readonly array $about
+    ) {
     }
 
     public function definition(): ToolDefinition
@@ -67,7 +70,8 @@ class RegisteredTool implements ToolHandlerInterface
     private function run(array $arguments): mixed
     {
         if (!$this->readOnly()) {
-            Grant::current()->connection->spend(max(1, count((array) ($arguments[$this->about['counts'] ?? ''] ?? []))));
+            $counted = (array) ($arguments[$this->about['counts'] ?? ''] ?? []);
+            Grant::current()->connection->spend(max(1, count($counted)));
         }
         try {
             $result = $this->class::run($arguments);
@@ -85,7 +89,7 @@ class RegisteredTool implements ToolHandlerInterface
         return $result;
     }
 
-    /** The name people see: describe()'s title, else the tool's name in words (GetPersonChildren: "Get person children") */
+    /** The name people see: describe()'s title, else its name in words (GetPersonChildren: "Get person children") */
     private function title(): string
     {
         $title = trim($this->about['title'] ?? '');
@@ -98,7 +102,11 @@ class RegisteredTool implements ToolHandlerInterface
 
     private function inputSchema(): array
     {
-        return self::schema(['properties' => $this->about['parameters'] ?? [], 'additionalProperties' => false, 'type' => 'object']);
+        return RegisteredTool::schema([
+            'properties' => $this->about['parameters'] ?? [],
+            'additionalProperties' => false,
+            'type' => 'object',
+        ]);
     }
 
     /** describe()'s way to JSON Schema: 'required' => true on a property becomes a name in its object's list */
@@ -112,14 +120,17 @@ class RegisteredTool implements ToolHandlerInterface
             $spec['type'] = 'string';
         }
         if (is_array($spec['items'] ?? null)) {
-            $spec['items'] = self::schema($spec['items']);
+            $spec['items'] = RegisteredTool::schema($spec['items']);
         }
         if (is_array($spec['properties'] ?? null)) {
-            $required = array_keys(array_filter($spec['properties'], fn($property) => ($property['required'] ?? false) === true));
+            $required = array_keys(array_filter(
+                $spec['properties'],
+                fn($property) => ($property['required'] ?? false) === true
+            ));
             if ($required) {
                 $spec['required'] = array_values(array_unique([...$spec['required'] ?? [], ...$required]));
             }
-            $spec['properties'] = array_map([self::class, 'schema'], $spec['properties']) ?: new stdClass();
+            $spec['properties'] = array_map([RegisteredTool::class, 'schema'], $spec['properties']) ?: new stdClass();
         }
 
         return $spec;

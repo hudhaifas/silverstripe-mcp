@@ -2,7 +2,7 @@
 
 namespace Hudhaifas\MCP;
 
-use Hudhaifas\MCP\Model\Connection;
+use Hudhaifas\MCP\Models\Connection;
 use SilverStripe\Control\HTTPRequest;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Member;
@@ -14,6 +14,7 @@ use SilverStripe\Security\Permission;
  */
 class Grant
 {
+    /** @internal */
     private static ?Grant $current = null;
 
     public function __construct(
@@ -49,8 +50,8 @@ class Grant
     }
 
     /**
-     * Whether it may be given a tool, by the tool's level. A tool that doesn't say readOnly => true changes data, so a read
-     * only grant never has it, not even an administrator's. One for administrators needs a member who is one.
+     * Whether it may be given a tool, by the tool's level. A tool that doesn't say readOnly => true changes data, so a
+     * read only grant never has it, not even an administrator's. One for administrators needs a member who is one.
      */
     public function allows(array $tool): bool
     {
@@ -61,18 +62,18 @@ class Grant
     /** Runs $callback as this grant's member */
     public function act(callable $callback): mixed
     {
-        $before = self::$current;
-        self::$current = $this;
+        $before = Grant::$current;
+        Grant::$current = $this;
         try {
             return Member::actAs($this->member, $callback);
         } finally {
-            self::$current = $before;
+            Grant::$current = $before;
         }
     }
 
     /** The grant of the call being answered. Null outside one. */
     public static function current(): ?Grant
     {
-        return self::$current;
+        return Grant::$current;
     }
 }

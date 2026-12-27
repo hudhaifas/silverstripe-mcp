@@ -31,7 +31,7 @@ class EchoTool extends Tool implements TestOnly
         ];
     }
 
-    public static function run(array $params): array|string
+    public static function run(array $params)
     {
         return match ($params['Text']) {
             'refuse' => throw new ToolException('You may not see this record.'),

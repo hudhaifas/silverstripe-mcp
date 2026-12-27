@@ -21,7 +21,7 @@ use Throwable;
 /**
  * Lets a member connect ChatGPT, Claude or another assistant to their account themselves: OAuth 2.1, by authorization
  * code with PKCE. Signing in is Silverstripe's own page, so every way to sign in that the site has works here, with
- * nothing to set up. Each connection (a link) is a Connection of the member's.
+ * nothing to set up. Each is a Connection of the member's.
  *
  *   GET  /.well-known/oauth-protected-resource[/mcp]  where to ask for access to the MCP server (RFC 9728)
  *   GET  /.well-known/oauth-authorization-server      the addresses below (RFC 8414)
@@ -35,7 +35,7 @@ use Throwable;
  * What the member agrees to is the site's: the levels it offers and its own choices in the configuration below, the
  * words in its language files, the look in its theme (templates/Hudhaifas/MCP/Controllers/Layout/OAuthController_*.ss).
  *
- * An extension may implement onAfterLink($link) and onAfterUnlink($link), to measure use.
+ * An extension may implement onAfterConnect($connection) and onAfterDisconnect($connection), to measure use.
  */
 class OAuthController extends Controller
 {
@@ -275,27 +275,27 @@ class OAuthController extends Controller
         if ($asked['grant_type'] === 'authorization_code') {
             $code = ['CodeHash' => Connection::hash($asked['code'])];
             $spent = ['CodeHash' => null];
-            $link = Connection::get()->filter($code)->first();
-            $good = $link
-                && $link->CodeExpires > OAuthController::in(0)
-                && $link->ClientID === $asked['client_id']
-                && $link->RedirectURI === $asked['redirect_uri']
-                && $link->activeOwner()
+            $connection = Connection::get()->filter($code)->first();
+            $good = $connection
+                && $connection->CodeExpires > OAuthController::in(0)
+                && $connection->ClientID === $asked['client_id']
+                && $connection->RedirectURI === $asked['redirect_uri']
+                && $connection->activeOwner()
                 && preg_match('/^[\w.~-]{43,128}$/D', $asked['code_verifier'])
                 && hash_equals(
-                    $link->CodeChallenge,
+                    $connection->CodeChallenge,
                     OAuthClient::encode(hash('sha256', $asked['code_verifier'], true))
                 );
             if (!$good) {
                 // A wrong try spends it
-                $link?->swap($spent, $code);
+                $connection?->swap($spent, $code);
 
                 return $this->refuse('invalid_grant', 'The code is invalid, expired or already used.');
             }
 
-            $response = $this->issue($link, $spent + ['IsActive' => 1], $code);
+            $response = $this->issue($connection, $spent + ['IsActive' => 1], $code);
             if ($response->getStatusCode() === 200) {
-                $this->tell('onAfterLink', $link);
+                $this->tell('onAfterConnect', $connection);
             }
 
             return $response;
@@ -303,15 +303,15 @@ class OAuthController extends Controller
 
         if ($asked['grant_type'] === 'refresh_token') {
             $current = ['RefreshHash' => Connection::hash($asked['refresh_token']), 'IsActive' => 1];
-            $link = Connection::get()->filter($current)->first();
+            $connection = Connection::get()->filter($current)->first();
             $family = strstr($asked['refresh_token'], '.', true) ?: '';
-            $good = $link && $link->ClientID === $asked['client_id'] && $link->activeOwner();
-            $response = $good ? $this->issue($link, [], $current, $family) : null;
+            $good = $connection && $connection->ClientID === $asked['client_id'] && $connection->activeOwner();
+            $response = $good ? $this->issue($connection, [], $current, $family) : null;
             if ($response?->getStatusCode() === 200) {
                 return $response;
             }
-            if ((!$link || $good) && $used = Connection::get()->find('FamilyHash', Connection::hash($family))) {
-                // Used before: two have it, and which is the assistant can't be told, so the link ends (RFC 9700,
+            if ((!$connection || $good) && $used = Connection::get()->find('FamilyHash', Connection::hash($family))) {
+                // Used before: two have it, and which is the assistant can't be told, so it ends (RFC 9700,
                 // 4.14.2). Not in the first moments, when it is an assistant that asked twice at once: then only the
                 // second is refused
                 $rotated = strtotime((string) $used->AccessExpires) - OAuthController::ACCESS_SECONDS;
@@ -327,12 +327,12 @@ class OAuthController extends Controller
     }
 
     /** New tokens in the place of the old, if what was given for them hasn't been used meanwhile */
-    private function issue(Connection $link, array $set, array $where, string $family = ''): HTTPResponse
+    private function issue(Connection $connection, array $set, array $where, string $family = ''): HTTPResponse
     {
         $access = OAuthClient::encode(random_bytes(32));
         $family = $family ?: OAuthClient::encode(random_bytes(32));
         $refresh = $family . '.' . OAuthClient::encode(random_bytes(32));
-        $issued = $link->swap($set + [
+        $issued = $connection->swap($set + [
             'AccessHash' => Connection::hash($access),
             'RefreshHash' => Connection::hash($refresh),
             'FamilyHash' => Connection::hash($family),
@@ -344,7 +344,7 @@ class OAuthController extends Controller
             'token_type' => 'Bearer',
             'expires_in' => OAuthController::ACCESS_SECONDS,
             'refresh_token' => $refresh,
-            'scope' => $link->Access === 'Write' ? 'read write' : 'read',
+            'scope' => $connection->Access === 'Write' ? 'read write' : 'read',
         ]) : $this->refuse('invalid_grant', 'It was already used.');
     }
 
@@ -361,9 +361,9 @@ class OAuthController extends Controller
     public function revoke(HTTPRequest $request): HTTPResponse
     {
         $hash = Connection::hash((string) $request->postVar('token'));
-        $link = Connection::get()->filterAny(['RefreshHash' => $hash, 'AccessHash' => $hash])->first();
-        if ($link) {
-            $this->disconnect($link);
+        $connection = Connection::get()->filterAny(['RefreshHash' => $hash, 'AccessHash' => $hash])->first();
+        if ($connection) {
+            $this->disconnect($connection);
         }
 
         return $this->json(200, []);
@@ -377,49 +377,49 @@ class OAuthController extends Controller
         if (!$member) {
             return Security::permissionFailure($this);
         }
-        $links = Connection::get()->filter(['OwnerID' => $member->ID, 'IsActive' => true]);
+        $connections = Connection::get()->filter(['OwnerID' => $member->ID, 'IsActive' => true]);
         $options = static::config()->get('consent_options');
 
         if ($request->isPOST()) {
             if (!SecurityToken::inst()->checkRequest($request)) {
                 return $this->httpError(400);
             }
-            $link = $links->byID((int) $request->postVar('ID'));
+            $connection = $connections->byID((int) $request->postVar('ID'));
             $option = $request->postVar('option');
-            if ($link && $option === null) {
-                $this->disconnect($link);
-            } elseif ($link && in_array($option, $options, true)) {
-                $link->swap([$option => $request->postVar('value') === '1' ? 1 : 0]);
+            if ($connection && $option === null) {
+                $this->disconnect($connection);
+            } elseif ($connection && in_array($option, $options, true)) {
+                $connection->swap([$option => $request->postVar('value') === '1' ? 1 : 0]);
             }
 
             return $this->redirect(Director::baseURL() . 'oauth2/connections');
         }
 
         return $this->screen('connections', [
-            'Connections' => ArrayList::create(array_map(fn($link) => ArrayData::create([
-                'Link' => $link,
-                'Level' => $this->words($link->Access)['Label'],
+            'Connections' => ArrayList::create(array_map(fn($connection) => ArrayData::create([
+                'Connection' => $connection,
+                'Level' => $this->words($connection->Access)['Label'],
                 'Options' => ArrayList::create(array_map(
-                    fn($name) => ArrayData::create($this->words($name) + ['On' => (bool) $link->$name]),
+                    fn($name) => ArrayData::create($this->words($name) + ['On' => (bool) $connection->$name]),
                     $options
                 )),
-            ]), $links->toArray())),
+            ]), $connections->toArray())),
         ]);
     }
 
     /** At once, and for good. Its tokens go with it, so a refresh at the same moment brings nothing back */
-    private function disconnect(Connection $link): void
+    private function disconnect(Connection $connection): void
     {
-        if ($link->swap(['IsActive' => 0, 'AccessHash' => null, 'RefreshHash' => null], ['IsActive' => 1])) {
-            $this->tell('onAfterUnlink', $link);
+        if ($connection->swap(['IsActive' => 0, 'AccessHash' => null, 'RefreshHash' => null], ['IsActive' => 1])) {
+            $this->tell('onAfterDisconnect', $connection);
         }
     }
 
     /** It is done and can't be told again, so an extension that fails doesn't fail the answer */
-    private function tell(string $hook, Connection $link): void
+    private function tell(string $hook, Connection $connection): void
     {
         try {
-            $this->extend($hook, $link);
+            $this->extend($hook, $connection);
         } catch (Throwable $e) {
             MCPController::log($e);
         }

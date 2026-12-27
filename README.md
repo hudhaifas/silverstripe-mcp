@@ -164,7 +164,7 @@ Hudhaifas\MCP\Models\Connection:
 * **The look** is your theme's, inside the template of your sign in page. To change the page itself, copy
   `templates/Hudhaifas/MCP/Controllers/Layout/OAuthController_consent.ss` to your theme.
 
-An extension of `OAuthController` may implement `onAfterLink($connection)` and `onAfterUnlink($connection)`.
+An extension of `OAuthController` may implement `onAfterConnect($connection)` and `onAfterDisconnect($connection)`.
 
 ---
 

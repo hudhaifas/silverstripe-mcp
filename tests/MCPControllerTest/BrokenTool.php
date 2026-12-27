@@ -13,7 +13,7 @@ class BrokenTool extends Tool implements TestOnly
         throw new RuntimeException('SELECT secret');
     }
 
-    public static function run(array $params): array|string
+    public static function run(array $params)
     {
     }
 }

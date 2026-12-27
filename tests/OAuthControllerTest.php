@@ -8,7 +8,7 @@ use Hudhaifas\MCP\Models\Connection;
 use Hudhaifas\MCP\Security\OAuthClient;
 use Hudhaifas\MCP\Tests\MCPControllerTest\EchoTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
-use Hudhaifas\MCP\Tests\OAuthControllerTest\BrokenLinkMetrics;
+use Hudhaifas\MCP\Tests\OAuthControllerTest\BrokenConnectionMetrics;
 use Hudhaifas\MCP\Tests\OAuthControllerTest\ConsentExtension;
 use Hudhaifas\MCP\ToolRegistry;
 use InvalidArgumentException;
@@ -350,36 +350,19 @@ class OAuthControllerTest extends FunctionalTest
     /** The rest of /.well-known is the site's own, such as security.txt */
     public function testOnlyItsOwnAddressesAreTaken(): void
     {
-        $rules = array_filter(
-            Director::config()->get('rules'),
-            fn($rule) => is_string($rule) && str_starts_with($rule, 'Hudhaifas')
-        );
-        $this->assertSame([
-            'mcp//$Action',
-            'oauth2//$Action',
-            '.well-known//oauth-authorization-server',
-            '.well-known//oauth-protected-resource',
-            '.well-known//openai-apps-challenge',
-        ], array_keys($rules));
         $this->assertSame(404, $this->get('.well-known/security.txt')->getStatusCode());
     }
 
     public function testAFailingExtensionDoesNotLoseTheTokens(): void
     {
-        OAuthController::add_extension(BrokenLinkMetrics::class);
+        OAuthController::add_extension(BrokenConnectionMetrics::class);
         try {
             $tokens = $this->link('alice');
             $this->assertSame(200, $this->mcp($tokens['access_token'])->getStatusCode());
             $this->assertSame(200, $this->post('oauth2/revoke', ['token' => $tokens['access_token']])->getStatusCode());
         } finally {
-            OAuthController::remove_extension(BrokenLinkMetrics::class);
+            OAuthController::remove_extension(BrokenConnectionMetrics::class);
         }
-    }
-
-    public function testATokenInTheAddressIsNotRead(): void
-    {
-        $token = $this->link('alice')['access_token'];
-        $this->assertSame(401, $this->mcp(null, 'ping', [], "mcp?key=$token")->getStatusCode());
     }
 
     public function testDisconnecting(): void

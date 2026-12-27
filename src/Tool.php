@@ -34,5 +34,5 @@ abstract class Tool
      * Does it, with the arguments as checked against describe(). The answer is an array or a string; a failure the
      * person should read is a ToolException.
      */
-    abstract public static function run(array $params): array|string;
+    abstract public static function run(array $params);
 }

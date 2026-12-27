@@ -6,14 +6,14 @@ use RuntimeException;
 use SilverStripe\Core\Extension;
 use SilverStripe\Dev\TestOnly;
 
-class BrokenLinkMetrics extends Extension implements TestOnly
+class BrokenConnectionMetrics extends Extension implements TestOnly
 {
-    protected function onAfterLink(): void
+    protected function onAfterConnect(): void
     {
         throw new RuntimeException('metrics are down');
     }
 
-    protected function onAfterUnlink(): void
+    protected function onAfterDisconnect(): void
     {
         throw new RuntimeException('metrics are down');
     }

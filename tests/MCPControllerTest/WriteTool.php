@@ -17,10 +17,10 @@ class WriteTool extends Tool implements TestOnly
             'parameters' => ['Items' => ['type' => 'array', 'items' => ['type' => 'integer']]], 'counts' => 'Items'];
     }
 
-    public static function run(array $params): array|string
+    public static function run(array $params)
     {
         self::$runs++;
 
-        return ['Key' => Grant::current()->connection->Title];
+        return ['Connection' => Grant::current()->connection->Title];
     }
 }

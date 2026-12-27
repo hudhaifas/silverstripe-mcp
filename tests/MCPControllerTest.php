@@ -160,7 +160,7 @@ class MCPControllerTest extends FunctionalTest
 
     public function testAGrantInsideAnotherPutsItBack(): void
     {
-        $outer = new Grant(Member::create(), false, Connection::create());
+        $outer = new Grant(Member::create(), Connection::create());
         $outer->act(function () use ($outer) {
             try {
                 (clone $outer)->act(fn() => throw new RuntimeException());

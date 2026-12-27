@@ -19,7 +19,6 @@ class Grant
 
     public function __construct(
         public readonly Member $member,
-        public readonly bool $write,
         public readonly Connection $connection
     ) {
     }
@@ -46,7 +45,7 @@ class Grant
             $connection->swap(['LastUsed' => date('Y-m-d H:i:s', $now)]);
         }
 
-        return new Grant($member, $connection->Access === 'Write', $connection);
+        return new Grant($member, $connection);
     }
 
     /**
@@ -55,7 +54,7 @@ class Grant
      */
     public function allows(array $tool): bool
     {
-        return (($tool['readOnly'] ?? false) === true || $this->write)
+        return (($tool['readOnly'] ?? false) === true || $this->connection->Access === 'Write')
             && (($tool['admin'] ?? false) !== true || Permission::checkMember($this->member, 'ADMIN'));
     }
 

@@ -6,18 +6,18 @@
             <% loop $Connections %>
                 <li>
                     <div>
-                        <strong>$Link.Title</strong>
-                        <small>$Level · <%t Hudhaifas\MCP\Controllers\OAuthController.SINCE "Connected {date}" date=$Link.Created.Date %></small>
-                        <% if $Link.LastUsed %><small><%t Hudhaifas\MCP\Controllers\OAuthController.LAST_USED "Last used {date}" date=$Link.LastUsed.Date %></small><% end_if %>
+                        <strong>$Connection.Title</strong>
+                        <small>$Level · <%t Hudhaifas\MCP\Controllers\OAuthController.SINCE "Connected {date}" date=$Connection.Created.Date %></small>
+                        <% if $Connection.LastUsed %><small><%t Hudhaifas\MCP\Controllers\OAuthController.LAST_USED "Last used {date}" date=$Connection.LastUsed.Date %></small><% end_if %>
                     </div>
                     <form method="post" action="$Top.ConnectionsLink">
-                        <input type="hidden" name="ID" value="$Link.ID">
+                        <input type="hidden" name="ID" value="$Connection.ID">
                         <input type="hidden" name="SecurityID" value="$Top.SecurityID.ATT">
                         <button type="submit" class="btn btn-secondary"><%t Hudhaifas\MCP\Controllers\OAuthController.DISCONNECT "Disconnect" %></button>
                     </form>
                     <% loop $Options %>
                         <form method="post" action="$Top.ConnectionsLink">
-                            <input type="hidden" name="ID" value="$Up.Link.ID">
+                            <input type="hidden" name="ID" value="$Up.Connection.ID">
                             <input type="hidden" name="SecurityID" value="$Top.SecurityID.ATT">
                             <input type="hidden" name="option" value="$Name">
                             <span>$Label</span>

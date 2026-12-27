@@ -59,10 +59,6 @@ class MCPController extends Controller
     /** @config The longest request taken; more only for tools that take files */
     private static $max_body_bytes = 1048576;
 
-    private static $allowed_actions = [
-        'index',
-    ];
-
     public function index(HTTPRequest $request): HTTPResponse
     {
         $started = microtime(true);

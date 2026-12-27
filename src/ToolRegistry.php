@@ -2,7 +2,9 @@
 
 namespace Hudhaifas\MCP;
 
+use Psr\Log\LoggerInterface;
 use SilverStripe\Core\Config\Configurable;
+use SilverStripe\Core\Injector\Injector;
 
 /**
  * The tools of the site and its modules, each registered in the configuration of the module it belongs to.
@@ -26,6 +28,10 @@ class ToolRegistry
     {
         $tools = [];
         foreach (array_filter(static::config()->get('tools')) as $name => $class) {
+            if (!is_subclass_of($class, Tool::class)) {
+                Injector::inst()->get(LoggerInterface::class)->error("[MCP] The class of $name is not a Tool");
+                continue;
+            }
             $about = $class::describe();
             if (in_array($name, static::config()->get('admin_only'), true)) {
                 $about['admin'] = true;

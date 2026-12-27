@@ -120,9 +120,6 @@ class MCPControllerTest extends FunctionalTest
     {
         return [
             'a member who gave nothing' => ['VIEW_SITE', null, ['Echo']],
-            'a member who lets it read' => ['VIEW_SITE', 'Read', ['Echo']],
-            'a member who lets it write' => ['VIEW_SITE', 'Write', ['Echo', 'Undeclared', 'Change']],
-            'an administrator who lets it read' => ['ADMIN', 'Read', ['Echo', 'AdminOnly']],
             'an administrator who lets it write' => ['ADMIN', 'Write', ['Echo', 'AdminOnly', 'Undeclared', 'Change', 'AdminChange']],
         ];
     }

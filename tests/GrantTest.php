@@ -73,15 +73,18 @@ class GrantTest extends SapphireTest
             'not quite true' => ['readOnly' => 1],
             'admin read' => ['readOnly' => true, 'admin' => true],
             'admin write' => ['admin' => true],
+            'admin as a text' => ['readOnly' => true, 'admin' => 'true'],
+            'admin as a number' => ['readOnly' => true, 'admin' => 1],
+            'not for admins' => ['readOnly' => true, 'admin' => false],
         ];
         $allowed = fn(string $permission, string $access) => array_keys(array_filter($tools, fn($tool) => (new Grant(
             $this->createMemberWithPermission($permission),
             Connection::create(['Access' => $access])
         ))->allows($tool)));
 
-        $this->assertSame(['read'], $allowed('VIEW_SITE', 'Read'));
-        $this->assertSame(['read', 'nothing said', 'not quite true'], $allowed('VIEW_SITE', 'Write'));
-        $this->assertSame(['read', 'admin read'], $allowed('ADMIN', 'Read'));
+        $this->assertSame(['read', 'not for admins'], $allowed('VIEW_SITE', 'Read'));
+        $this->assertSame(['read', 'nothing said', 'not quite true', 'not for admins'], $allowed('VIEW_SITE', 'Write'));
+        $this->assertSame(['read', 'admin read', 'admin as a text', 'admin as a number', 'not for admins'], $allowed('ADMIN', 'Read'));
         $this->assertSame(array_keys($tools), $allowed('ADMIN', 'Write'));
     }
 

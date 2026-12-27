@@ -45,12 +45,13 @@ class Grant
 
     /**
      * Whether it may be given a tool, by the tool's level. A tool that doesn't say readOnly => true changes data, so a
-     * read only grant never has it, not even an administrator's. One for administrators needs a member who is one.
+     * read only grant never has it, not even an administrator's. One whose admin is anything but false needs a
+     * member who is one.
      */
     public function allows(array $tool): bool
     {
         return (($tool['readOnly'] ?? false) === true || $this->connection->Access === 'Write')
-            && (($tool['admin'] ?? false) !== true || Permission::checkMember($this->member, 'ADMIN'));
+            && (($tool['admin'] ?? false) === false || Permission::checkMember($this->member, 'ADMIN'));
     }
 
     /** Runs $callback as this grant's member */

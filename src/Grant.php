@@ -51,7 +51,7 @@ class Grant
     public function allows(array $tool): bool
     {
         return (($tool['readOnly'] ?? false) === true || $this->connection->Access === 'Write')
-            && (($tool['admin'] ?? false) === false || Permission::checkMember($this->member, 'ADMIN'));
+            && (($tool + ['admin' => false])['admin'] === false || Permission::checkMember($this->member, 'ADMIN'));
     }
 
     /** Runs $callback as this grant's member */

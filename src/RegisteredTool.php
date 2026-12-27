@@ -18,6 +18,8 @@ use Throwable;
  */
 class RegisteredTool implements ToolHandlerInterface
 {
+    public readonly ToolDefinition $definition;
+
     /**
      * @param string $class a Tool
      * @param array $about its describe()
@@ -27,13 +29,8 @@ class RegisteredTool implements ToolHandlerInterface
         private readonly string $class,
         private readonly array $about
     ) {
-    }
-
-    public function definition(): ToolDefinition
-    {
         $title = $this->title();
-
-        return new ToolDefinition(
+        $this->definition = new ToolDefinition(
             $this->name,
             $title,
             $this->inputSchema(),

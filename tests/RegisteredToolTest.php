@@ -21,7 +21,7 @@ class RegisteredToolTest extends SapphireTest
     /** What the assistant is told of a tool */
     private function listed(array $about, string $name = 'GetStamp'): array
     {
-        return json_decode(json_encode((new RegisteredTool($name, EchoTool::class, $about))->definition()), true);
+        return json_decode(json_encode((new RegisteredTool($name, EchoTool::class, $about))->definition), true);
     }
 
     private function schemaOf(array $parameter): array
@@ -46,7 +46,7 @@ class RegisteredToolTest extends SapphireTest
         $listed = $this->listed([]);
         $this->assertSame(['title' => 'Get stamp', 'readOnlyHint' => false], $listed['annotations']);
         $this->assertSame(['write'], $listed['_meta']['securitySchemes'][0]['scopes']);
-        $this->assertStringContainsString('"properties":{}', json_encode((new RegisteredTool('A', EchoTool::class, []))->definition()));
+        $this->assertStringContainsString('"properties":{}', json_encode((new RegisteredTool('A', EchoTool::class, []))->definition));
     }
 
     public function testTheTitleIsTheNameInWords(): void

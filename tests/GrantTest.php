@@ -74,6 +74,7 @@ class GrantTest extends SapphireTest
             'admin read' => ['readOnly' => true, 'admin' => true],
             'admin write' => ['admin' => true],
             'admin as a text' => ['readOnly' => true, 'admin' => 'true'],
+            'admin left empty' => ['readOnly' => true, 'admin' => null],
             'admin as a number' => ['readOnly' => true, 'admin' => 1],
             'not for admins' => ['readOnly' => true, 'admin' => false],
         ];
@@ -84,7 +85,7 @@ class GrantTest extends SapphireTest
 
         $this->assertSame(['read', 'not for admins'], $allowed('VIEW_SITE', 'Read'));
         $this->assertSame(['read', 'nothing said', 'not quite true', 'not for admins'], $allowed('VIEW_SITE', 'Write'));
-        $this->assertSame(['read', 'admin read', 'admin as a text', 'admin as a number', 'not for admins'], $allowed('ADMIN', 'Read'));
+        $this->assertSame(['read', 'admin read', 'admin as a text', 'admin left empty', 'admin as a number', 'not for admins'], $allowed('ADMIN', 'Read'));
         $this->assertSame(array_keys($tools), $allowed('ADMIN', 'Write'));
     }
 

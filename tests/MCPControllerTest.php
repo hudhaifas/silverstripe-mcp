@@ -7,7 +7,6 @@ use Hudhaifas\MCP\Grant;
 use Hudhaifas\MCP\Models\Connection;
 use Hudhaifas\MCP\Tests\MCPControllerTest\AdminTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\BrokenMetrics;
-use Hudhaifas\MCP\Tests\MCPControllerTest\BrokenTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\EchoTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\UndeclaredTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
@@ -157,7 +156,7 @@ class MCPControllerTest extends FunctionalTest
 
     public function testAFailureBeforeTheToolsSaysNothing(): void
     {
-        Config::modify()->merge(ToolRegistry::class, 'tools', ['Broken' => BrokenTool::class]);
+        Config::modify()->set(MCPController::class, 'server_icons', [['src' => 'https://stamps.example/secret.png', 'sizes' => ['secret']]]);
         $log = new class extends AbstractLogger {
             public string $text = '';
             public function log($level, $message, array $context = []): void
@@ -170,7 +169,7 @@ class MCPControllerTest extends FunctionalTest
         $response = $this->send($this->connect('k'), 'tools/list');
         $this->assertSame(500, $response->getStatusCode());
         $this->assertStringNotContainsString('secret', $response->getBody());
-        $this->assertStringContainsString('RuntimeException', $log->text);
+        $this->assertStringContainsString('InvalidArgumentException', $log->text);
         $this->assertStringNotContainsString('secret', $log->text);
     }
 

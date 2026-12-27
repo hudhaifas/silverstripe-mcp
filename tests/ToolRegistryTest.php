@@ -5,6 +5,7 @@ namespace Hudhaifas\MCP\Tests;
 use Hudhaifas\MCP\Grant;
 use Hudhaifas\MCP\Models\Connection;
 use Hudhaifas\MCP\Tests\MCPControllerTest\AdminTool;
+use Hudhaifas\MCP\Tests\MCPControllerTest\BrokenTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\EchoTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
 use Hudhaifas\MCP\ToolRegistry;
@@ -27,11 +28,15 @@ class ToolRegistryTest extends SapphireTest
             'TakenOut' => null,
             'NotATool' => self::class,
             'Missing' => 'NoSuchClass',
+            'Broken' => BrokenTool::class,
         ]);
         Config::modify()->set(ToolRegistry::class, 'admin_only', ['Kept']);
-        // The site is told of the two that can't be tools, and the others go on
+        // The site is told of those that can't be tools, and the others go on
         $log = $this->createMock(LoggerInterface::class);
-        $log->expects($this->exactly(4))->method('error')->with($this->matchesRegularExpression('/ (NotATool|Missing) is not a Tool$/'));
+        $log->expects($this->exactly(6))->method('error')->with(
+            '[MCP] Not a working Tool',
+            $this->callback(fn($context) => in_array($context['tool'], ['NotATool', 'Missing', 'Broken'], true) && !str_contains(json_encode($context), 'secret'))
+        );
         Injector::inst()->registerService($log, LoggerInterface::class);
         $names = fn(string $permission, string $access) => array_map(
             fn($tool) => $tool->definition()->name,

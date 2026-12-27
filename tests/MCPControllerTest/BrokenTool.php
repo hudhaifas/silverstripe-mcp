@@ -6,7 +6,7 @@ use Hudhaifas\MCP\Tool;
 use RuntimeException;
 use SilverStripe\Dev\TestOnly;
 
-class BrokenTool extends Tool implements TestOnly
+class BrokenTool implements Tool, TestOnly
 {
     public static function describe(): array
     {

@@ -8,7 +8,7 @@ use RuntimeException;
 use SilverStripe\Dev\TestOnly;
 use SilverStripe\Security\Security;
 
-class EchoTool extends Tool implements TestOnly
+class EchoTool implements Tool, TestOnly
 {
     public static function describe(): array
     {

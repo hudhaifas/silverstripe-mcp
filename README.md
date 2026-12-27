@@ -75,13 +75,13 @@ To list it in their directories later, the same server serves: OpenAI's check of
 
 ## 🧩 Writing a tool
 
-Extend `Hudhaifas\MCP\Tool`, whose comments list everything `describe()` may say:
+Implement `Hudhaifas\MCP\Tool`, whose comments list everything `describe()` may say:
 
 ```php
 use Hudhaifas\MCP\Tool;
 use Hudhaifas\MCP\ToolException;
 
-class GetStampTool extends Tool
+class GetStampTool implements Tool
 {
     public static function describe(): array
     {

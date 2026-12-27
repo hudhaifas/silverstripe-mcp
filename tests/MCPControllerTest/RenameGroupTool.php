@@ -8,7 +8,7 @@ use SilverStripe\Dev\TestOnly;
 use SilverStripe\Security\Group;
 
 /** A tool as a site writes one: a record it already has, with that record's own permissions */
-class RenameGroupTool extends Tool implements TestOnly
+class RenameGroupTool implements Tool, TestOnly
 {
     public static function describe(): array
     {

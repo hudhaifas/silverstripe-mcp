@@ -5,7 +5,7 @@ namespace Hudhaifas\MCP\Tests\AssistantTraitTest;
 use Hudhaifas\MCP\Tool;
 use SilverStripe\Dev\TestOnly;
 
-class NestedTool extends Tool implements TestOnly
+class NestedTool implements Tool, TestOnly
 {
     public static function describe(): array
     {

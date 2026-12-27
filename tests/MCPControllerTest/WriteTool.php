@@ -7,7 +7,7 @@ use Hudhaifas\MCP\Tool;
 use SilverStripe\Dev\TestOnly;
 
 /** Changes data, for administrators or not, as the test registers it */
-class WriteTool extends Tool implements TestOnly
+class WriteTool implements Tool, TestOnly
 {
     public static int $runs = 0;
 

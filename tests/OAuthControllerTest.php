@@ -4,8 +4,7 @@ namespace Hudhaifas\MCP\Tests;
 
 use Hudhaifas\MCP\Controller\MCPController;
 use Hudhaifas\MCP\Controller\OAuthController;
-use Hudhaifas\MCP\Model\MCPKey;
-use Hudhaifas\MCP\Security\KeyAuthenticator;
+use Hudhaifas\MCP\Model\Connection;
 use Hudhaifas\MCP\Security\OAuthClient;
 use Hudhaifas\MCP\Tests\MCPControllerTest\EchoTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
@@ -31,7 +30,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 class OAuthControllerTest extends FunctionalTest
 {
     protected $usesDatabase = true;
-    protected static $required_extensions = [MCPKey::class => [ConsentExtension::class]];
+    protected static $required_extensions = [Connection::class => [ConsentExtension::class]];
     protected $autoFollowRedirection = false;
 
     private const REDIRECT = 'https://claude.ai/api/mcp/auth_callback';
@@ -46,11 +45,11 @@ class OAuthControllerTest extends FunctionalTest
         parent::setUp();
         $this->logOut();
         SecurityToken::enable();
-        Config::modify()->set(ToolRegistry::class, 'available_actions', ['Echo' => EchoTool::class, 'Change' => WriteTool::class]);
+        Config::modify()->set(ToolRegistry::class, 'tools', ['Echo' => EchoTool::class, 'Change' => WriteTool::class]);
         Config::modify()->set(Director::class, 'rules', [
             'mcp//$Action' => MCPController::class,
             'oauth2//$Action' => OAuthController::class,
-            '.well-known//$Action/$A/$B' => OAuthController::class,
+            '.well-known//$Action/$A' => OAuthController::class,
         ] + Director::config()->get('rules'));
         WriteTool::$runs = 0;
         $this->client = $this->register(['client_name' => 'Claude', 'redirect_uris' => [self::REDIRECT]])['client_id'];
@@ -134,13 +133,11 @@ class OAuthControllerTest extends FunctionalTest
 
     public function testAnAssistantFindsWhereToSignInFromTheRefusal(): void
     {
-        foreach (['mcp', 'mcp/call'] as $path) {
-            $refused = $this->mcp(null, 'ping', [], $path);
-            $this->assertSame(401, $refused->getStatusCode());
-            preg_match('/resource_metadata="([^"]+)"/', $refused->getHeader('WWW-Authenticate'), $found);
-            $resource = $this->json($this->get(Director::makeRelative($found[1])));
-            $this->assertSame(Director::absoluteURL($path), $resource['resource']);
-        }
+        $refused = $this->mcp(null);
+        $this->assertSame(401, $refused->getStatusCode());
+        preg_match('/resource_metadata="([^"]+)"/', $refused->getHeader('WWW-Authenticate'), $found);
+        $resource = $this->json($this->get(Director::makeRelative($found[1])));
+        $this->assertSame(Director::absoluteURL('mcp'), $resource['resource']);
         $this->assertStringNotContainsString('error=', $refused->getHeader('WWW-Authenticate'));
         $this->assertStringContainsString('error="invalid_token"', $this->mcp('wrong')->getHeader('WWW-Authenticate'));
 
@@ -148,12 +145,6 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame($server['issuer'], $resource['authorization_servers'][0]);
         $this->assertSame(['S256'], $server['code_challenge_methods_supported']);
         $this->assertSame(Director::absoluteURL('oauth2/token'), $server['token_endpoint']);
-    }
-
-    public function testWithoutItsRouteNothingPointsToIt(): void
-    {
-        Config::modify()->set(Director::class, 'rules', ['mcp//$Action' => MCPController::class]);
-        $this->assertSame('Bearer realm="mcp"', $this->mcp(null)->getHeader('WWW-Authenticate'));
     }
 
     public function testAMemberSignsInOnTheSitesOwnPageAndComesBack(): void
@@ -214,7 +205,7 @@ class OAuthControllerTest extends FunctionalTest
     public function testAChoiceOfTheSitesOwnIsTheMembersToGiveAndTakeBack(): void
     {
         Config::modify()->set(OAuthController::class, 'consent_options', ['MayMeasure']);
-        $link = fn() => MCPKey::get()->find('OwnerID', $this->member('alice')->ID);
+        $link = fn() => Connection::get()->find('OwnerID', $this->member('alice')->ID);
         $this->link('alice');
         $this->assertFalse((bool) $link()->MayMeasure);
         $link()->delete();
@@ -276,7 +267,7 @@ class OAuthControllerTest extends FunctionalTest
         $asked = $this->asked(['decision' => 'allow', 'member' => $this->member('alice')->ID, 'SecurityID' => SecurityToken::inst()->getValue()]);
         $this->logInAs($this->member('bob'));
         $this->assertSame(400, $this->post('oauth2/authorize', $asked)->getStatusCode());
-        $this->assertSame(0, MCPKey::get()->count());
+        $this->assertSame(0, Connection::get()->count());
     }
 
     public function testACodeIsForItsClientAndOnce(): void
@@ -321,17 +312,6 @@ class OAuthControllerTest extends FunctionalTest
         }
     }
 
-    /** One that amlineage.com gave before tokens had a family */
-    public function testAnOlderRefreshTokenIsTakenOnce(): void
-    {
-        $tokens = $this->link('alice');
-        MCPKey::get()->first()->swap(['OAuthRefreshHash' => MCPKey::hashKey('older'), 'OAuthFamilyHash' => null]);
-        $new = $this->refresh('older');
-        $this->assertSame(200, $new->getStatusCode());
-        $this->assertSame(200, $this->refresh($this->json($new)['refresh_token'])->getStatusCode());
-        $this->assertSame(400, $this->refresh('older')->getStatusCode());
-    }
-
     public function testAVerifierIsLongEnough(): void
     {
         foreach (['abc', str_repeat('a', 42), str_repeat('a', 129), str_repeat('a', 43) . '+', str_repeat('a', 43) . "\n"] as $verifier) {
@@ -352,9 +332,8 @@ class OAuthControllerTest extends FunctionalTest
         }
     }
 
-    public function testATokenIsNotAKey(): void
+    public function testATokenInTheAddressIsNotRead(): void
     {
-        Config::modify()->set(KeyAuthenticator::class, 'allow_query_key', true);
         $token = $this->link('alice')['access_token'];
         $this->assertSame(401, $this->mcp(null, 'ping', [], "mcp?key=$token")->getStatusCode());
     }
@@ -363,7 +342,7 @@ class OAuthControllerTest extends FunctionalTest
     {
         $alice = $this->link('alice');
         $bob = $this->link('bob');
-        $id = MCPKey::get()->find('OwnerID', $this->member('alice')->ID)->ID;
+        $id = Connection::get()->find('OwnerID', $this->member('alice')->ID)->ID;
         $disconnect = fn() => $this->post('oauth2/connections', ['ID' => $id, 'SecurityID' => SecurityToken::inst()->getValue()]);
 
         // Only their own
@@ -401,12 +380,12 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(401, $this->mcp($tokens['access_token'])->getStatusCode());
         $this->assertSame(400, $this->refresh($tokens['refresh_token'])->getStatusCode());
         $this->assertSame(400, $this->exchange($code)->getStatusCode());
-        $this->assertSame(1, MCPKey::get()->filter('IsActive', true)->count());
+        $this->assertSame(1, Connection::get()->filter('IsActive', true)->count());
     }
 
     public function testALinkMakesSoManyChangesAnHour(): void
     {
-        Config::modify()->set(MCPKey::class, 'write_limit', 2);
+        Config::modify()->set(Connection::class, 'write_limit', 2);
         $tokens = $this->link('alice', ['access' => 'Write']);
         $token = $tokens['access_token'];
         $this->tool($token, 'Change');

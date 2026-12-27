@@ -3,7 +3,6 @@
 namespace Hudhaifas\MCP\Controller;
 
 use Hudhaifas\MCP\Grant;
-use Hudhaifas\MCP\Security\KeyAuthenticator;
 use Hudhaifas\MCP\ToolRegistry;
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
@@ -25,11 +24,9 @@ use Throwable;
 
 /**
  * The Model Context Protocol server over the registered tools, for ChatGPT, Claude or any other MCP client. The protocol is
- * the official PHP SDK's (mcp/sdk); this gives it the tools the request's key may use, and the site's name.
+ * the official PHP SDK's (mcp/sdk); this gives it the tools the request's member may use, and the site's name.
  *
- *   POST /mcp           every request needs a key
- *   POST /mcp/call      the same
- *   GET  /mcp/manifest  the tool list, public for discovery, without the administrators' tools
+ * POST /mcp: every request needs a member's access token (OAuthController)
  *
  * Each request has one JSON answer: no sessions, and no streams of progress.
  *
@@ -63,23 +60,9 @@ class MCPController extends Controller
 
     private static $allowed_actions = [
         'index',
-        'manifest',
-        'call',
     ];
 
     public function index(HTTPRequest $request): HTTPResponse
-    {
-        return $this->call($request);
-    }
-
-    public function manifest(): HTTPResponse
-    {
-        $tools = array_map(fn($tool) => $tool->definition(), array_values(ToolRegistry::toolsFor(new Grant(null, true))));
-
-        return $this->json(200, ['tools' => $tools]);
-    }
-
-    public function call(HTTPRequest $request): HTTPResponse
     {
         $started = microtime(true);
         $grant = null;
@@ -87,11 +70,11 @@ class MCPController extends Controller
             if ($request->getHeader('Origin')) {
                 // Only a browser page sends it, and none may drive this, its own site's included
                 $response = $this->error(403, -32600, 'Not for browsers.');
-            } elseif ($grant = KeyAuthenticator::singleton()->grantFor($request)) {
-                // Only the key decides who acts, never a session that came with the request
+            } elseif ($grant = Grant::from($request)) {
+                // Only the token decides who acts, never a session that came with the request
                 $response = $grant->act(fn() => $this->serve($request, $grant));
             } else {
-                $response = $this->error(401, -32001, 'Unauthorized. Send Authorization: Bearer <key>.')
+                $response = $this->error(401, -32001, 'Unauthorized. Connect your account first.')
                     ->addHeader('WWW-Authenticate', OAuthController::challenge($request));
             }
         } catch (Throwable $e) {
@@ -120,7 +103,7 @@ class MCPController extends Controller
             ),
             $factory,
             $factory,
-            // The SDK's own check is of the origin, done in call()
+            // The SDK's own check is of the origin, done in index()
             middleware: [new PassthroughMiddleware()],
             maxBodyBytes: (int) static::config()->get('max_body_bytes')
         ));
@@ -159,7 +142,7 @@ class MCPController extends Controller
         return $server->build();
     }
 
-    /** Where it failed, not what it says, which may hold a query or a key */
+    /** Where it failed, not what it says, which may hold a query or a token */
     public static function log(Throwable $e): void
     {
         Injector::inst()->get(LoggerInterface::class)

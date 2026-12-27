@@ -1,7 +1,0 @@
----
-Name: silverstripe-mcp
----
-# Keys saved while the module was hudhaifas/silverstripe-gpt-actions
-SilverStripe\Dev\Command\DbBuild:
-  classname_value_remapping:
-    'GptActions\Model\GPTKey': 'Hudhaifas\MCP\Model\MCPKey'

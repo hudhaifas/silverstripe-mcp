@@ -8,7 +8,7 @@
                     <div>
                         <strong>$Link.Title</strong>
                         <small>$Level · <%t Hudhaifas\MCP\Controller\OAuthController.SINCE "Connected {date}" date=$Link.Created.Date %></small>
-                        <% if $Link.OAuthLastUsed %><small><%t Hudhaifas\MCP\Controller\OAuthController.LAST_USED "Last used {date}" date=$Link.OAuthLastUsed.Date %></small><% end_if %>
+                        <% if $Link.LastUsed %><small><%t Hudhaifas\MCP\Controller\OAuthController.LAST_USED "Last used {date}" date=$Link.LastUsed.Date %></small><% end_if %>
                     </div>
                     <form method="post" action="$Top.ConnectionsLink">
                         <input type="hidden" name="ID" value="$Link.ID">

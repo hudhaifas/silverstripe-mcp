@@ -2,8 +2,6 @@
 
 namespace Hudhaifas\MCP;
 
-use Exception;
-use Hudhaifas\MCP\Controller\OAuthController;
 use Mcp\Schema\Tool as ToolDefinition;
 use Mcp\Schema\ToolAnnotations;
 use Mcp\Server\ClientGateway;
@@ -20,8 +18,11 @@ use Throwable;
  */
 class RegisteredTool implements ToolHandlerInterface
 {
-    /** @param array $tool the tool's describe(), see Tool */
-    public function __construct(private readonly array $tool)
+    /**
+     * @param string $class a Tool
+     * @param array $about its describe()
+     */
+    public function __construct(private readonly string $name, private readonly string $class, private readonly array $about)
     {
     }
 
@@ -30,28 +31,26 @@ class RegisteredTool implements ToolHandlerInterface
         $title = $this->title();
 
         return new ToolDefinition(
-            $this->tool['name'],
+            $this->name,
             $title,
             $this->inputSchema(),
-            $this->tool['description'] ?? '',
+            $this->about['description'] ?? '',
             // What a tool doesn't say is left out, and the client then supposes the worst
             new ToolAnnotations(
                 $title,
                 $this->readOnly(),
-                $this->tool['destructive'] ?? null,
-                $this->tool['idempotent'] ?? null,
-                $this->tool['openWorld'] ?? null
+                $this->about['destructive'] ?? null,
+                $this->about['idempotent'] ?? null,
+                $this->about['openWorld'] ?? null
             ),
             // ChatGPT asks it of each tool. The server checks the token on every call whatever it says
-            meta: OAuthController::isOn()
-                ? ['securitySchemes' => [['type' => 'oauth2', 'scopes' => [$this->readOnly() ? 'read' : 'write']]]]
-                : null
+            meta: ['securitySchemes' => [['type' => 'oauth2', 'scopes' => [$this->readOnly() ? 'read' : 'write']]]]
         );
     }
 
     private function readOnly(): bool
     {
-        return ($this->tool['readOnly'] ?? false) === true;
+        return ($this->about['readOnly'] ?? false) === true;
     }
 
     /** The SDK calls it after checking the arguments against the schema */
@@ -67,18 +66,16 @@ class RegisteredTool implements ToolHandlerInterface
     /** @throws ToolException the only failure it lets out, with a text that is for the caller to read */
     private function run(array $arguments): mixed
     {
-        $key = Grant::current()?->key;
-        if ($key?->isLink() && !$this->readOnly()) {
-            $key->spend(max(1, count((array) ($arguments[$this->tool['counts'] ?? ''] ?? []))));
+        if (!$this->readOnly()) {
+            Grant::current()->connection->spend(max(1, count((array) ($arguments[$this->about['counts'] ?? ''] ?? []))));
         }
         try {
-            $result = ToolRegistry::call($this->tool['name'], $arguments);
+            $result = $this->class::run($arguments);
         } catch (Throwable $e) {
             // The name only: the arguments, and what an unexpected error says, may be private
             Injector::inst()->get(LoggerInterface::class)
-                ->warning('[MCP] Tool failed', ['tool' => $this->tool['name'], 'error' => get_class($e)]);
-            // Tools from before ToolException throw a plain Exception for the caller to read
-            $said = get_class($e) === Exception::class || $e instanceof ToolException || $e instanceof ValidationException;
+                ->warning('[MCP] Tool failed', ['tool' => $this->name, 'error' => get_class($e)]);
+            $said = $e instanceof ToolException || $e instanceof ValidationException;
             throw new ToolException($said ? mb_substr($e->getMessage(), 0, 300) : 'The tool failed.');
         }
         if (json_encode($result) === false) {
@@ -91,17 +88,17 @@ class RegisteredTool implements ToolHandlerInterface
     /** The name people see: describe()'s title, else the tool's name in words (GetPersonChildren: "Get person children") */
     private function title(): string
     {
-        $title = trim($this->tool['title'] ?? '');
+        $title = trim($this->about['title'] ?? '');
 
         return $title !== '' ? $title : ucfirst(strtolower(implode(' ', preg_split(
             '/(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/',
-            $this->tool['name']
+            $this->name
         ))));
     }
 
     private function inputSchema(): array
     {
-        return self::schema(['properties' => $this->tool['parameters'] ?? [], 'additionalProperties' => false, 'type' => 'object']);
+        return self::schema(['properties' => $this->about['parameters'] ?? [], 'additionalProperties' => false, 'type' => 'object']);
     }
 
     /** describe()'s way to JSON Schema: 'required' => true on a property becomes a name in its object's list */

@@ -2,7 +2,7 @@
 
 namespace Hudhaifas\MCP\Controller;
 
-use Hudhaifas\MCP\Model\MCPKey;
+use Hudhaifas\MCP\Model\Connection;
 use Hudhaifas\MCP\Security\OAuthClient;
 use InvalidArgumentException;
 use SilverStripe\CMS\Controllers\ModelAsController;
@@ -21,7 +21,7 @@ use Throwable;
 /**
  * Lets a member connect ChatGPT, Claude or another assistant to their account themselves: OAuth 2.1, by authorization code with
  * PKCE. Signing in is Silverstripe's own page, so every way to sign in that the site has works here, with nothing to set up.
- * Each connection (a link) is a MCPKey of the member's.
+ * Each connection (a link) is a Connection of the member's.
  *
  *   GET  /.well-known/oauth-protected-resource[/mcp]  where to ask for access to the MCP server (RFC 9728)
  *   GET  /.well-known/oauth-authorization-server      the addresses below (RFC 8414)
@@ -37,12 +37,12 @@ use Throwable;
  *   SilverStripe\Control\Director:
  *     rules:
  *       'oauth2//$Action': 'Hudhaifas\MCP\Controller\OAuthController'
- *       '.well-known//$Action/$A/$B': 'Hudhaifas\MCP\Controller\OAuthController'
+ *       '.well-known//$Action/$A': 'Hudhaifas\MCP\Controller\OAuthController'
  *
  * What the member agrees to is the site's: the levels it offers and its own choices in the configuration below, the words in
  * its language files, the look in its theme (templates/Hudhaifas/MCP/Controller/Layout/OAuthController_*.ss).
  *
- * An extension may implement onAfterLink($key) and onAfterUnlink($key), to measure use.
+ * An extension may implement onAfterLink($link) and onAfterUnlink($link), to measure use.
  */
 class OAuthController extends Controller
 {
@@ -50,7 +50,7 @@ class OAuthController extends Controller
     private static $allow_write = true;
 
     /**
-     * @config The site's own choices, each a Boolean column it adds to MCPKey, such as being measured or its cookies. Unticked
+     * @config The site's own choices, each a Boolean column it adds to Connection, such as being measured or its cookies. Unticked
      * until the member ticks it, and theirs to change on the connections page. Its words are this class's language keys
      * under the column's name, and that name with _HELP
      */
@@ -77,7 +77,7 @@ class OAuthController extends Controller
     ];
 
     private static $url_handlers = [
-        'oauth-protected-resource/$A/$B' => 'protectedResource',
+        'oauth-protected-resource/$A' => 'protectedResource',
         'oauth-authorization-server' => 'serverMetadata',
         'openai-apps-challenge' => 'openaiChallenge',
     ];
@@ -86,21 +86,11 @@ class OAuthController extends Controller
     private const CODE_SECONDS = 300;
     private const REQUEST = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource'];
 
-    /** Whether the site has turned it on */
-    public static function isOn(): bool
-    {
-        return in_array(self::class, Director::config()->get('rules'), true);
-    }
-
-    /** What a request without a valid token is told: where the member can sign in, if the site has turned that on */
+    /** What a request without a valid token is told: where the member can sign in */
     public static function challenge(HTTPRequest $request): string
     {
-        $challenge = 'Bearer realm="mcp"';
-        if (self::isOn()) {
-            $challenge .= ', resource_metadata="' . self::issuer() . '/.well-known/oauth-protected-resource/' . trim($request->getURL(), '/') . '", scope="read"';
-        }
-
-        return $challenge . ($request->getHeader('Authorization') ? ', error="invalid_token"' : '');
+        return 'Bearer realm="mcp", resource_metadata="' . self::issuer() . '/.well-known/oauth-protected-resource/mcp", scope="read"'
+            . ($request->getHeader('Authorization') ? ', error="invalid_token"' : '');
     }
 
     private static function issuer(): string
@@ -110,13 +100,10 @@ class OAuthController extends Controller
 
     //////// What an assistant reads first ////////
 
-    public function protectedResource(HTTPRequest $request): HTTPResponse
+    public function protectedResource(): HTTPResponse
     {
-        $path = trim($request->param('A') . '/' . $request->param('B'), '/');
-
         return $this->json(200, [
-            // The address it was asked about: /mcp, or /mcp/call
-            'resource' => self::issuer() . '/' . ($path === 'mcp/call' ? $path : 'mcp'),
+            'resource' => self::issuer() . '/mcp',
             'authorization_servers' => [self::issuer()],
             'scopes_supported' => self::scopes(),
             'bearer_methods_supported' => ['header'],
@@ -225,20 +212,18 @@ class OAuthController extends Controller
 
         $code = OAuthClient::encode(random_bytes(32));
         $options = array_map(fn($name) => $request->postVar($name) === '1', array_combine($names = self::config()->get('consent_options'), $names));
-        MCPKey::create($options + [
+        Connection::create($options + [
             'Title' => $client->name,
             'OwnerID' => $member->ID,
-            // Known to no one: a link has only its tokens
-            'Key' => bin2hex(random_bytes(32)),
             // Until the code is exchanged
             'IsActive' => false,
             // The member's choice, whatever the assistant asked for
             'Access' => in_array($request->postVar('access'), $levels, true) ? $request->postVar('access') : reset($levels),
-            'OAuthClientID' => $asked['client_id'],
-            'OAuthRedirectURI' => $redirect,
-            'OAuthCodeHash' => MCPKey::hashKey($code),
-            'OAuthCodeChallenge' => $asked['code_challenge'],
-            'OAuthCodeExpires' => self::in(self::CODE_SECONDS),
+            'ClientID' => $asked['client_id'],
+            'RedirectURI' => $redirect,
+            'CodeHash' => Connection::hash($code),
+            'CodeChallenge' => $asked['code_challenge'],
+            'CodeExpires' => self::in(self::CODE_SECONDS),
         ])->write();
 
         return $back(['code' => $code]);
@@ -255,41 +240,41 @@ class OAuthController extends Controller
         }
 
         if ($asked['grant_type'] === 'authorization_code') {
-            $code = ['OAuthCodeHash' => MCPKey::hashKey($asked['code'])];
-            $spent = ['OAuthCodeHash' => null];
-            $key = MCPKey::get()->filter($code)->first();
-            $good = $key
-                && $key->OAuthCodeExpires > self::in(0)
-                && $key->OAuthClientID === $asked['client_id']
-                && $key->OAuthRedirectURI === $asked['redirect_uri']
-                && $key->activeOwner()
+            $code = ['CodeHash' => Connection::hash($asked['code'])];
+            $spent = ['CodeHash' => null];
+            $link = Connection::get()->filter($code)->first();
+            $good = $link
+                && $link->CodeExpires > self::in(0)
+                && $link->ClientID === $asked['client_id']
+                && $link->RedirectURI === $asked['redirect_uri']
+                && $link->activeOwner()
                 && preg_match('/^[\w.~-]{43,128}$/D', $asked['code_verifier'])
-                && hash_equals($key->OAuthCodeChallenge, OAuthClient::encode(hash('sha256', $asked['code_verifier'], true)));
+                && hash_equals($link->CodeChallenge, OAuthClient::encode(hash('sha256', $asked['code_verifier'], true)));
             if (!$good) {
                 // A wrong try spends it
-                $key?->swap($spent, $code);
+                $link?->swap($spent, $code);
 
                 return $this->refuse('invalid_grant', 'The code is invalid, expired or already used.');
             }
 
-            $response = $this->issue($key, $spent + ['IsActive' => 1], $code);
+            $response = $this->issue($link, $spent + ['IsActive' => 1], $code);
             if ($response->getStatusCode() === 200) {
-                $this->tell('onAfterLink', $key);
+                $this->tell('onAfterLink', $link);
             }
 
             return $response;
         }
 
         if ($asked['grant_type'] === 'refresh_token') {
-            $current = ['OAuthRefreshHash' => MCPKey::hashKey($asked['refresh_token']), 'IsActive' => 1];
-            $key = MCPKey::get()->filter($current)->first();
+            $current = ['RefreshHash' => Connection::hash($asked['refresh_token']), 'IsActive' => 1];
+            $link = Connection::get()->filter($current)->first();
             $family = strstr($asked['refresh_token'], '.', true) ?: '';
-            $good = $key && $key->isValid() && $key->OAuthClientID === $asked['client_id'] && $key->activeOwner();
-            $response = $good ? $this->issue($key, [], $current, $family) : null;
+            $good = $link && $link->ClientID === $asked['client_id'] && $link->activeOwner();
+            $response = $good ? $this->issue($link, [], $current, $family) : null;
             if ($response?->getStatusCode() === 200) {
                 return $response;
             }
-            if ((!$key || $good) && $family && $used = MCPKey::get()->find('OAuthFamilyHash', MCPKey::hashKey($family))) {
+            if ((!$link || $good) && $used = Connection::get()->find('FamilyHash', Connection::hash($family))) {
                 // Used before, or by another at this moment. Two have it, and which is the assistant can't be told: the link
                 // ends (RFC 9700, 4.14.2)
                 $this->disconnect($used);
@@ -302,16 +287,16 @@ class OAuthController extends Controller
     }
 
     /** New tokens in the place of the old, if what was given for them hasn't been used meanwhile */
-    private function issue(MCPKey $key, array $set, array $where, string $family = ''): HTTPResponse
+    private function issue(Connection $link, array $set, array $where, string $family = ''): HTTPResponse
     {
         $access = OAuthClient::encode(random_bytes(32));
         $family = $family ?: OAuthClient::encode(random_bytes(32));
         $refresh = $family . '.' . OAuthClient::encode(random_bytes(32));
-        $issued = $key->swap($set + [
-            'OAuthAccessHash' => MCPKey::hashKey($access),
-            'OAuthRefreshHash' => MCPKey::hashKey($refresh),
-            'OAuthFamilyHash' => MCPKey::hashKey($family),
-            'OAuthExpires' => self::in(self::ACCESS_SECONDS),
+        $issued = $link->swap($set + [
+            'AccessHash' => Connection::hash($access),
+            'RefreshHash' => Connection::hash($refresh),
+            'FamilyHash' => Connection::hash($family),
+            'AccessExpires' => self::in(self::ACCESS_SECONDS),
         ], $where);
 
         return $issued ? $this->json(200, [
@@ -319,7 +304,7 @@ class OAuthController extends Controller
             'token_type' => 'Bearer',
             'expires_in' => self::ACCESS_SECONDS,
             'refresh_token' => $refresh,
-            'scope' => $key->Access === 'Write' ? 'read write' : 'read',
+            'scope' => $link->Access === 'Write' ? 'read write' : 'read',
         ]) : $this->refuse('invalid_grant', 'It was already used.');
     }
 
@@ -335,10 +320,10 @@ class OAuthController extends Controller
     /** The same answer whether or not it knew the token */
     public function revoke(HTTPRequest $request): HTTPResponse
     {
-        $hash = MCPKey::hashKey((string) $request->postVar('token'));
-        $key = MCPKey::get()->filterAny(['OAuthRefreshHash' => $hash, 'OAuthAccessHash' => $hash])->first();
-        if ($key) {
-            $this->disconnect($key);
+        $hash = Connection::hash((string) $request->postVar('token'));
+        $link = Connection::get()->filterAny(['RefreshHash' => $hash, 'AccessHash' => $hash])->first();
+        if ($link) {
+            $this->disconnect($link);
         }
 
         return $this->json(200, []);
@@ -352,7 +337,7 @@ class OAuthController extends Controller
         if (!$member) {
             return Security::permissionFailure($this);
         }
-        $links = MCPKey::get()->filter(['OwnerID' => $member->ID, 'IsActive' => true])->exclude('OAuthClientID', [null, '']);
+        $links = Connection::get()->filter(['OwnerID' => $member->ID, 'IsActive' => true]);
         $options = self::config()->get('consent_options');
 
         if ($request->isPOST()) {
@@ -383,18 +368,18 @@ class OAuthController extends Controller
     }
 
     /** At once, and for good. Its tokens go with it, so a refresh at the same moment brings nothing back */
-    private function disconnect(MCPKey $key): void
+    private function disconnect(Connection $link): void
     {
-        if ($key->swap(['IsActive' => 0, 'OAuthAccessHash' => null, 'OAuthRefreshHash' => null], ['IsActive' => 1])) {
-            $this->tell('onAfterUnlink', $key);
+        if ($link->swap(['IsActive' => 0, 'AccessHash' => null, 'RefreshHash' => null], ['IsActive' => 1])) {
+            $this->tell('onAfterUnlink', $link);
         }
     }
 
     /** It is done and can't be told again, so an extension that fails doesn't fail the answer */
-    private function tell(string $hook, MCPKey $key): void
+    private function tell(string $hook, Connection $link): void
     {
         try {
-            $this->extend($hook, $key);
+            $this->extend($hook, $link);
         } catch (Throwable $e) {
             MCPController::log($e);
         }
@@ -405,7 +390,7 @@ class OAuthController extends Controller
     /** RFC 8707: the resource a client names, if it does, is this site's MCP server */
     private function isOurs(string $resource): bool
     {
-        return in_array(rtrim($resource, '/'), ['', self::issuer() . '/mcp', self::issuer() . '/mcp/call'], true);
+        return in_array(rtrim($resource, '/'), ['', self::issuer() . '/mcp'], true);
     }
 
     private static function scopes(): array

@@ -1,8 +1,4 @@
 ar:
-  Hudhaifas\MCP\Model\MCPKey:
-    TITLE_LABEL: "العنوان"
-    IS_ACTIVE_LABEL: "مُفعل؟"
-    EXPIRES_AT_LABEL: "تاريخ الانتهاء"
   Hudhaifas\MCP\Controller\OAuthController:
     TITLE: "المساعدات المرتبطة"
     SIGN_IN: "سجّل الدخول لربط المساعد بحسابك."

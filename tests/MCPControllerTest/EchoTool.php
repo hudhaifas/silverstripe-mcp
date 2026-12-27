@@ -13,7 +13,6 @@ class EchoTool extends Tool implements TestOnly
     public static function describe(): array
     {
         return [
-            'name' => 'Echo',
             'readOnly' => true,
             'description' => 'Answers with what it was given.',
             'parameters' => [

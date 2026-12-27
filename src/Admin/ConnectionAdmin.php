@@ -1,0 +1,18 @@
+<?php
+
+namespace Hudhaifas\MCP\Admin;
+
+use Hudhaifas\MCP\Model\Connection;
+use SilverStripe\Admin\ModelAdmin;
+
+/** The assistants that members connected, for an administrator to see and to turn off */
+class ConnectionAdmin extends ModelAdmin
+{
+    private static $managed_models = [
+        Connection::class
+    ];
+    private static $url_segment = 'mcp-connections';
+
+    private static $menu_title = 'Connected assistants';
+    private static $menu_icon_class = 'font-icon-link';
+}

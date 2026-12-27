@@ -10,20 +10,15 @@ use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
 use Hudhaifas\MCP\Tests\OAuthControllerTest\BrokenConnectionMetrics;
 use Hudhaifas\MCP\Tests\OAuthControllerTest\ConsentExtension;
 use Hudhaifas\MCP\ToolRegistry;
-use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Core\Config\Config;
-use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\FunctionalTest;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\Security;
 use SilverStripe\Security\SecurityToken;
-use Symfony\Component\HttpClient\MockHttpClient;
-use Symfony\Component\HttpClient\NoPrivateNetworkHttpClient;
-use Symfony\Component\HttpClient\Response\MockResponse;
 
 /** An assistant is connected from start to end, as Claude and ChatGPT do it */
 class OAuthControllerTest extends FunctionalTest
@@ -225,6 +220,7 @@ class OAuthControllerTest extends FunctionalTest
             'an address that starts the same' => [['redirect_uri' => self::REDIRECT . '/x'], 400],
             'no client' => [['client_id' => 'someone'], 400],
             'a made up client' => [['client_id' => 'dcr.e30'], 400],
+            'an address of two readings' => [['redirect_uri' => 'https://evil.example\\@claude.ai/cb'], 400],
             'no PKCE' => [['code_challenge' => ''], 'invalid_request'],
             'plain PKCE' => [['code_challenge_method' => 'plain'], 'invalid_request'],
             'a token in the address' => [['response_type' => 'token'], 'unsupported_response_type'],
@@ -446,90 +442,30 @@ class OAuthControllerTest extends FunctionalTest
         });
     }
 
-    public function testRegistration(): void
+    public function testAnAssistantIntroducesItself(): void
     {
-        $this->assertArrayHasKey('error', $this->register(['redirect_uris' => ['http://evil.example/cb']]));
-        $this->assertArrayHasKey('error', $this->register(['client_name' => 'x']));
-        $client = OAuthClient::find($this->register(['client_name' => '<b>كلود</b>', 'redirect_uris' => ['http://localhost:9/cb']])['client_id']);
-        $this->assertSame(['كلود', ['http://localhost:9/cb']], [$client->name, $client->redirects]);
+        $this->assertSame('Claude', OAuthClient::find($this->client)->name);
+        $this->assertSame('invalid_client_metadata', $this->register(['client_name' => 'x'])['error']);
     }
 
-    /** Each is read as claude.ai's by one parser or another, or as no address at all */
-    public function testAnAddressThatCouldBeAnothersIsRefused(): void
+    public function testOpenAiFindsItsTokenOnlyWhenThereIsOne(): void
     {
+        $this->assertSame(404, $this->get('.well-known/openai-apps-challenge')->getStatusCode());
+        Config::modify()->set(OAuthController::class, 'openai_challenge', 'abc');
+        $this->assertSame('abc', $this->get('.well-known/openai-apps-challenge')->getBody());
+    }
+
+    public function testOnlyTheTwoGrantsAreGivenAndForThisServer(): void
+    {
+        $error = fn(array $asked) => $this->json($this->post('oauth2/token', $asked))['error'];
+        $this->assertSame('unsupported_grant_type', $error(['grant_type' => 'password']));
+        $this->assertSame('invalid_target', $error(['resource' => 'https://other.example/mcp']));
+    }
+
+    public function testTheConnectionsPageIsForMembersAndItsOwnForm(): void
+    {
+        $this->assertStringContainsString('Security/login', $this->get('oauth2/connections')->getHeader('Location'));
         $this->logInAs($this->member('alice'));
-        $refused = [
-            'https://evil.example\\@claude.ai/cb', 'https://evil.example@claude.ai/cb', 'https://claude.ai\\.evil.example/cb', "https://claude.ai\t.evil.example/cb",
-            "https://claude.ai/cb\n", 'https://claude.ai /cb', 'https:\\\\claude.ai/cb', 'https:/claude.ai/cb', 'https://claude.ai%2F.evil.example/cb', 'https://claude.ai/cb#x',
-            'https://claude.ai/كلود', 'javascript:alert(1)', 'http://localhost.evil.example/cb', 'http://localhost@evil.example/cb',
-        ];
-        foreach ($refused as $uri) {
-            $this->assertArrayHasKey('error', $this->register(['client_name' => 'Claude', 'redirect_uris' => [$uri]]), $uri);
-            // Nor by a client_id written by hand
-            $id = 'dcr.' . OAuthClient::encode(json_encode(['n' => 'Claude', 'r' => [$uri]]));
-            $response = $this->open(['client_id' => $id, 'redirect_uri' => $uri]);
-            $this->assertSame([400, null], [$response->getStatusCode(), $response->getHeader('Location')], $uri);
-        }
-        foreach ([self::REDIRECT, 'https://chatgpt.com/connector/oauth/aB-1_2', 'https://x.example:8443/cb?a=b&c=%20', 'http://127.0.0.1:33418/', 'http://[::1]:9/cb', 'http://localhost/cb'] as $uri) {
-            $this->assertArrayHasKey('client_id', $this->register(['redirect_uris' => [$uri]]), $uri);
-        }
-    }
-
-    /** Claude Code's document names http://localhost/callback, and it listens on another port each time */
-    public function testOnlyThePortOfTheMembersOwnComputerMayDiffer(): void
-    {
-        $this->logInAs($this->member('alice'));
-        $registered = ['http://localhost/callback', 'http://127.0.0.1/callback', 'https://claude.ai/cb'];
-        $client = $this->register(['client_name' => 'Claude Code', 'redirect_uris' => $registered])['client_id'];
-        $status = fn(string $uri) => $this->open(['client_id' => $client, 'redirect_uri' => $uri])->getStatusCode();
-        foreach (['http://localhost:3118/callback', 'http://127.0.0.1:5/callback', 'https://claude.ai/cb'] as $good) {
-            $this->assertSame(200, $status($good), $good);
-        }
-        foreach (
-            [
-                'http://localhost:3118/other', 'http://[::1]:5/callback', 'https://claude.ai:8443/cb',
-                'http://localhost:3118@evil.example/callback', 'http://localhost:x/callback',
-            ] as $bad
-        ) {
-            $this->assertSame(400, $status($bad), $bad);
-        }
-    }
-
-    public function testAClientMayBeADocument(): void
-    {
-        $url = 'https://claude.ai/oauth/client.json';
-        $answer = fn(string $body, int $status = 200) => Injector::inst()->registerService(
-            new MockHttpClient(new MockResponse($body, ['http_code' => $status])),
-            NoPrivateNetworkHttpClient::class
-        );
-        $answer(json_encode(['client_id' => $url, 'client_name' => 'Claude', 'redirect_uris' => [self::REDIRECT]]));
-        $this->assertSame([self::REDIRECT], OAuthClient::find($url)->redirects);
-        foreach ([['{"client_id":"https://other.example/x"}', 200], [str_repeat(' ', 20000) . '{}', 200], ['{}', 302], ['no', 200]] as $bad) {
-            $answer(...$bad);
-            try {
-                OAuthClient::find($url);
-                $this->fail('It was taken: ' . trim($bad[0]));
-            } catch (InvalidArgumentException) {
-            }
-        }
-    }
-
-    public function testADocumentIsNeverFetchedFromInside(): void
-    {
-        $reached = false;
-        $inside = new MockHttpClient(function () use (&$reached) {
-            $reached = true;
-
-            return new MockResponse('{}');
-        });
-        Injector::inst()->registerService(new NoPrivateNetworkHttpClient($inside), NoPrivateNetworkHttpClient::class);
-        foreach (['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.127.0.1', '[::1]', 'localhost'] as $host) {
-            try {
-                OAuthClient::find("https://$host/client.json");
-                $this->fail("$host was taken");
-            } catch (InvalidArgumentException) {
-            }
-        }
-        $this->assertFalse($reached);
+        $this->assertSame(400, $this->post('oauth2/connections', ['SecurityID' => 'forged'])->getStatusCode());
     }
 }

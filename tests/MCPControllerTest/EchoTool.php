@@ -5,6 +5,7 @@ namespace Hudhaifas\MCP\Tests\MCPControllerTest;
 use Hudhaifas\MCP\Tool;
 use Hudhaifas\MCP\ToolException;
 use RuntimeException;
+use SilverStripe\Core\Validation\ValidationException;
 use SilverStripe\Dev\TestOnly;
 use SilverStripe\Security\Security;
 
@@ -35,6 +36,8 @@ class EchoTool implements Tool, TestOnly
     {
         return match ($params['Text']) {
             'refuse' => throw new ToolException('You may not see this record.'),
+            'invalid' => throw new ValidationException('The year is wrong.'),
+            'long' => throw new ToolException(str_repeat('ك', 301)),
             'bytes' => "\xB1\x31",
             'break' => throw new RuntimeException('https://secret.example/path'),
             default => $params + ['Member' => Security::getCurrentUser()?->ID],

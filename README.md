@@ -131,19 +131,11 @@ Access is checked in two places:
 2. **The tool, for the record it was asked for**, with `canView()` and `canEdit()`.
 
 The server also checks the arguments against `parameters`, the same JSON Schema the assistant is given, before
-`run()`, so a tool doesn't check them again. An object takes only the properties it names, unless it says
-`'additionalProperties' => true`. The person is told the text of a `ToolException` or a validation error; any other failure is only
-"The tool failed."
+`run()`, so a tool doesn't check them again. An object takes only the properties it names, in objects and lists inside
+it too, unless it says `'additionalProperties' => true`. What you write under `oneOf`, `anyOf`, `allOf` or
+`additionalProperties` is sent as it is, so say it there yourself.
 
-### Testing a tool
-
-`Hudhaifas\MCP\Dev\AssistantTrait` calls it in a `SapphireTest` as an assistant would, through the server and its checks:
-
-```php
-$token = $this->connect($member, 'Read');
-$answer = $this->callTool($token, 'GetStamp', ['ID' => 5]);
-$this->assertNull($this->refusalOf($answer));
-```
+The person is told the text of a `ToolException` or a validation error; any other failure is only "The tool failed."
 
 ### Members who connect their own assistant
 

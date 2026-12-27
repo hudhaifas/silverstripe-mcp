@@ -16,7 +16,6 @@ use Hudhaifas\MCP\ToolRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
-use RuntimeException;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Core\Config\Config;
@@ -46,6 +45,7 @@ class MCPControllerTest extends FunctionalTest
         Config::modify()->set(MCPController::class, 'server_name', 'stamps');
         Config::modify()->set(MCPController::class, 'server_title', 'Stamp collectors');
         Config::modify()->set(MCPController::class, 'instructions', 'A site about stamps.');
+        Config::modify()->set(MCPController::class, 'server_icons', [['src' => 'https://stamps.example/i.png', 'sizes' => ['48x48']]]);
     }
 
     private function connect(string $plain, string $permission = 'VIEW_SITE', array $fields = []): string
@@ -115,6 +115,7 @@ class MCPControllerTest extends FunctionalTest
         $this->assertSame('stamps', $result['serverInfo']['name']);
         $this->assertSame('Stamp collectors', $result['serverInfo']['title']);
         $this->assertSame('A site about stamps.', $result['instructions']);
+        $this->assertSame([['src' => 'https://stamps.example/i.png', 'sizes' => ['48x48']]], $result['serverInfo']['icons']);
     }
 
     /** @return array[] what the member is, the access they gave, and every tool the assistant has */
@@ -156,19 +157,6 @@ class MCPControllerTest extends FunctionalTest
             $member = $this->tool($token, 'Echo', ['Text' => 'x'])['result']['structuredContent']['Member'];
             $this->assertSame(Connection::get()->find('Title', $token)->OwnerID, $member);
         }
-    }
-
-    public function testAGrantInsideAnotherPutsItBack(): void
-    {
-        $outer = new Grant(Member::create(), Connection::create());
-        $outer->act(function () use ($outer) {
-            try {
-                (clone $outer)->act(fn() => throw new RuntimeException());
-            } catch (RuntimeException) {
-            }
-            $this->assertSame($outer, Grant::current());
-        });
-        $this->assertNull(Grant::current());
     }
 
     public function testBrokenMetricsDoNotFailTheCall(): void

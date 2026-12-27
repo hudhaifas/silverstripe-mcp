@@ -27,7 +27,8 @@ interface Tool
      *   openWorld    true: reaches out of the site (sends an email, asks another service); false: it doesn't
      *   counts       the parameter whose items each change a record, to count against a connection's hourly limit
      *   parameters   name => JSON Schema of the value, with 'required' => true on the ones it needs. An object
-     *                takes only the properties it names, unless it says 'additionalProperties' => true
+     *                takes only the properties it names, in objects and lists inside it too, unless it says
+     *                'additionalProperties' => true. A schema under oneOf, anyOf or allOf is sent as it is written
      */
     public static function describe(): array;
 

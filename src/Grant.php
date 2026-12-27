@@ -26,17 +26,12 @@ class Grant
     /** What a request may do, by the access token in its header, or null when it carries no valid one */
     public static function from(HTTPRequest $request): ?Grant
     {
-        $header = (string) $request->getHeader('Authorization');
-        if (!str_starts_with($header, 'Bearer ')) {
+        $now = DBDatetime::now()->getTimestamp();
+        $connection = Connection::from($request);
+        if (!$connection?->IsActive || $connection->AccessExpires <= date('Y-m-d H:i:s', $now)) {
             return null;
         }
-        $now = DBDatetime::now()->getTimestamp();
-        $connection = Connection::get()->filter([
-            'AccessHash' => Connection::hash(trim(substr($header, 7))),
-            'AccessExpires:GreaterThan' => date('Y-m-d H:i:s', $now),
-            'IsActive' => true,
-        ])->first();
-        $member = $connection?->activeOwner();
+        $member = $connection->activeOwner();
         if (!$member) {
             return null;
         }
@@ -50,12 +45,13 @@ class Grant
 
     /**
      * Whether it may be given a tool, by the tool's level. A tool that doesn't say readOnly => true changes data, so a
-     * read only grant never has it, not even an administrator's. One for administrators needs a member who is one.
+     * read only grant never has it, not even an administrator's. One whose admin is anything but false needs a
+     * member who is one.
      */
     public function allows(array $tool): bool
     {
         return (($tool['readOnly'] ?? false) === true || $this->connection->Access === 'Write')
-            && (($tool['admin'] ?? false) !== true || Permission::checkMember($this->member, 'ADMIN'));
+            && (($tool + ['admin' => false])['admin'] === false || Permission::checkMember($this->member, 'ADMIN'));
     }
 
     /** Runs $callback as this grant's member */

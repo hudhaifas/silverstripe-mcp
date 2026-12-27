@@ -133,7 +133,7 @@ class MCPController extends Controller
             // All the tools in one page
             ->setPaginationLimit(1000);
         foreach (ToolRegistry::toolsFor($grant) as $tool) {
-            $server->add($tool->definition(), $tool);
+            $server->add($tool->definition, $tool);
         }
 
         return $server->build();

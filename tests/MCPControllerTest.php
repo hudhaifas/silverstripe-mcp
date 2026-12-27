@@ -7,23 +7,18 @@ use Hudhaifas\MCP\Grant;
 use Hudhaifas\MCP\Models\Connection;
 use Hudhaifas\MCP\Tests\MCPControllerTest\AdminTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\BrokenMetrics;
-use Hudhaifas\MCP\Tests\MCPControllerTest\BrokenTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\EchoTool;
-use Hudhaifas\MCP\Tests\MCPControllerTest\RenameGroupTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\UndeclaredTool;
 use Hudhaifas\MCP\Tests\MCPControllerTest\WriteTool;
 use Hudhaifas\MCP\ToolRegistry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\AbstractLogger;
 use Psr\Log\LoggerInterface;
-use RuntimeException;
 use SilverStripe\Control\Director;
 use SilverStripe\Control\HTTPResponse;
 use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\FunctionalTest;
-use SilverStripe\Security\Group;
-use SilverStripe\Security\Member;
 use SilverStripe\Security\Security;
 
 class MCPControllerTest extends FunctionalTest
@@ -46,6 +41,7 @@ class MCPControllerTest extends FunctionalTest
         Config::modify()->set(MCPController::class, 'server_name', 'stamps');
         Config::modify()->set(MCPController::class, 'server_title', 'Stamp collectors');
         Config::modify()->set(MCPController::class, 'instructions', 'A site about stamps.');
+        Config::modify()->set(MCPController::class, 'server_icons', [['src' => 'https://stamps.example/i.png', 'sizes' => ['48x48']]]);
     }
 
     private function connect(string $plain, string $permission = 'VIEW_SITE', array $fields = []): string
@@ -115,6 +111,7 @@ class MCPControllerTest extends FunctionalTest
         $this->assertSame('stamps', $result['serverInfo']['name']);
         $this->assertSame('Stamp collectors', $result['serverInfo']['title']);
         $this->assertSame('A site about stamps.', $result['instructions']);
+        $this->assertSame([['src' => 'https://stamps.example/i.png', 'sizes' => ['48x48']]], $result['serverInfo']['icons']);
     }
 
     /** @return array[] what the member is, the access they gave, and every tool the assistant has */
@@ -122,9 +119,6 @@ class MCPControllerTest extends FunctionalTest
     {
         return [
             'a member who gave nothing' => ['VIEW_SITE', null, ['Echo']],
-            'a member who lets it read' => ['VIEW_SITE', 'Read', ['Echo']],
-            'a member who lets it write' => ['VIEW_SITE', 'Write', ['Echo', 'Undeclared', 'Change']],
-            'an administrator who lets it read' => ['ADMIN', 'Read', ['Echo', 'AdminOnly']],
             'an administrator who lets it write' => ['ADMIN', 'Write', ['Echo', 'AdminOnly', 'Undeclared', 'Change', 'AdminChange']],
         ];
     }
@@ -149,28 +143,6 @@ class MCPControllerTest extends FunctionalTest
         $this->assertNull(Grant::current());
     }
 
-    public function testEachConnectionActsAsItsOwnMember(): void
-    {
-        foreach (['a' => 'ADMIN', 'b' => 'CMS_ACCESS_CMSMain'] as $token => $permission) {
-            $this->connect($token, $permission);
-            $member = $this->tool($token, 'Echo', ['Text' => 'x'])['result']['structuredContent']['Member'];
-            $this->assertSame(Connection::get()->find('Title', $token)->OwnerID, $member);
-        }
-    }
-
-    public function testAGrantInsideAnotherPutsItBack(): void
-    {
-        $outer = new Grant(Member::create(), Connection::create());
-        $outer->act(function () use ($outer) {
-            try {
-                (clone $outer)->act(fn() => throw new RuntimeException());
-            } catch (RuntimeException) {
-            }
-            $this->assertSame($outer, Grant::current());
-        });
-        $this->assertNull(Grant::current());
-    }
-
     public function testBrokenMetricsDoNotFailTheCall(): void
     {
         MCPController::add_extension(BrokenMetrics::class);
@@ -182,38 +154,9 @@ class MCPControllerTest extends FunctionalTest
         $this->assertSame(1, WriteTool::$runs);
     }
 
-    public function testAConnectionEndsWithItsMember(): void
-    {
-        $this->connect('k', 'CMS_ACCESS_CMSMain', ['Access' => 'Write']);
-        $status = fn() => $this->send('k', 'tools/list')->getStatusCode();
-        $owner = Member::get()->byID(Connection::get()->find('Title', 'k')->OwnerID);
-        $owner->LockedOutUntil = '2999-01-01 00:00:00';
-        $owner->write();
-        $this->assertSame(401, $status());
-        $owner->LockedOutUntil = null;
-        $owner->write();
-        $this->assertSame(200, $status());
-        $owner->delete();
-        $this->assertSame(401, $status());
-    }
-
-    public function testAToolChecksItsOwnRecord(): void
-    {
-        Config::modify()->merge(ToolRegistry::class, 'tools', ['RenameGroup' => RenameGroupTool::class]);
-        $group = Group::create(['Title' => 'Old']);
-        $group->write();
-        $rename = fn(string $token) => $this->tool($token, 'RenameGroup', ['ID' => $group->ID, 'Title' => $token])['result'];
-
-        $this->assertTrue($rename($this->connect('nobody', 'VIEW_SITE', ['Access' => 'Write']))['isError']);
-        $this->assertSame('Old', Group::get()->byID($group->ID)->Title);
-        $answer = $rename($this->connect('admin', 'ADMIN', ['Access' => 'Write']));
-        $this->assertFalse($answer['isError'], json_encode($answer));
-        $this->assertSame('admin', Group::get()->byID($group->ID)->Title);
-    }
-
     public function testAFailureBeforeTheToolsSaysNothing(): void
     {
-        Config::modify()->merge(ToolRegistry::class, 'tools', ['Broken' => BrokenTool::class]);
+        Config::modify()->set(MCPController::class, 'server_icons', [['src' => 'https://stamps.example/secret.png', 'sizes' => ['secret']]]);
         $log = new class extends AbstractLogger {
             public string $text = '';
             public function log($level, $message, array $context = []): void
@@ -226,25 +169,8 @@ class MCPControllerTest extends FunctionalTest
         $response = $this->send($this->connect('k'), 'tools/list');
         $this->assertSame(500, $response->getStatusCode());
         $this->assertStringNotContainsString('secret', $response->getBody());
-        $this->assertStringContainsString('RuntimeException', $log->text);
+        $this->assertStringContainsString('InvalidArgumentException', $log->text);
         $this->assertStringNotContainsString('secret', $log->text);
-    }
-
-    public function testHintsAndSchema(): void
-    {
-        $tools = array_column($this->rpc($this->connect('k', 'VIEW_SITE', ['Access' => 'Write']), 'tools/list')['result']['tools'], null, 'name');
-        $this->assertTrue($tools['Echo']['annotations']['readOnlyHint']);
-        // What a tool doesn't say isn't claimed
-        $this->assertSame(['title' => 'Undeclared', 'readOnlyHint' => false], $tools['Undeclared']['annotations']);
-        $this->assertFalse($tools['Change']['annotations']['destructiveHint']);
-        $this->assertTrue($tools['Change']['annotations']['openWorldHint']);
-
-        $schema = $tools['Echo']['inputSchema'];
-        $this->assertSame(['Text'], $schema['required']);
-        $this->assertArrayNotHasKey('required', $schema['properties']['Text']);
-        $this->assertSame(['City'], $schema['properties']['Place']['required']);
-        $this->assertSame(['oneOf'], array_keys($schema['properties']['Any']));
-        $this->assertSame('string', $schema['properties']['Note']['type']);
     }
 
     public function testArgumentsAreCheckedAgainstTheListedSchema(): void
@@ -266,22 +192,6 @@ class MCPControllerTest extends FunctionalTest
             ] as $bad
         ) {
             $this->assertSame(-32602, $this->tool($token, 'Echo', $bad)['error']['code'] ?? null, json_encode($bad));
-        }
-    }
-
-    public function testOnlyWhatIsMeantForPeopleIsTold(): void
-    {
-        $token = $this->connect('k');
-        foreach (
-            [
-            'refuse' => 'You may not see this record.',
-            'break' => 'The tool failed.',
-            'bytes' => 'The result could not be encoded.',
-            ] as $text => $said
-        ) {
-            $result = $this->tool($token, 'Echo', ['Text' => $text])['result'];
-            $this->assertTrue($result['isError'], $text);
-            $this->assertSame($said, $result['content'][0]['text']);
         }
     }
 

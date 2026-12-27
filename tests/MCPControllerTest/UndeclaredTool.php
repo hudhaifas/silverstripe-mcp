@@ -6,7 +6,7 @@ use Hudhaifas\MCP\Tool;
 use SilverStripe\Dev\TestOnly;
 
 /** A tool that doesn't say whether it changes data */
-class UndeclaredTool extends Tool implements TestOnly
+class UndeclaredTool implements Tool, TestOnly
 {
     public static function describe(): array
     {

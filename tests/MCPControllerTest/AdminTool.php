@@ -5,7 +5,7 @@ namespace Hudhaifas\MCP\Tests\MCPControllerTest;
 use Hudhaifas\MCP\Tool;
 use SilverStripe\Dev\TestOnly;
 
-class AdminTool extends Tool implements TestOnly
+class AdminTool implements Tool, TestOnly
 {
     public static function describe(): array
     {

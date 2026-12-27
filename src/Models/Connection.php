@@ -3,6 +3,7 @@
 namespace Hudhaifas\MCP\Models;
 
 use Hudhaifas\MCP\ToolException;
+use SilverStripe\Control\HTTPRequest;
 use SilverStripe\ORM\DB;
 use SilverStripe\ORM\DataObject;
 use SilverStripe\ORM\FieldType\DBDatetime;
@@ -74,6 +75,19 @@ class Connection extends DataObject
     public static function hash(string $token): string
     {
         return hash('sha256', $token);
+    }
+
+    /**
+     * The connection whose access token the request carries, also one that ended or whose token ran out: it says who
+     * asked, never what they may do. That is Grant::from().
+     */
+    public static function from(HTTPRequest $request): ?Connection
+    {
+        $header = (string) $request->getHeader('Authorization');
+
+        return str_starts_with($header, 'Bearer ')
+            ? Connection::get()->find('AccessHash', Connection::hash(trim(substr($header, 7))))
+            : null;
     }
 
     /** Only a member makes one, by connecting an assistant */

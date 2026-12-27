@@ -2,7 +2,11 @@
 
 namespace Hudhaifas\MCP;
 
+use LogicException;
+use Psr\Log\LoggerInterface;
 use SilverStripe\Core\Config\Configurable;
+use SilverStripe\Core\Injector\Injector;
+use Throwable;
 
 /**
  * The tools of the site and its modules, each registered in the configuration of the module it belongs to.
@@ -26,12 +30,18 @@ class ToolRegistry
     {
         $tools = [];
         foreach (array_filter(static::config()->get('tools')) as $name => $class) {
-            $about = $class::describe();
-            if (in_array($name, static::config()->get('admin_only'), true)) {
-                $about['admin'] = true;
-            }
-            if ($grant->allows($about)) {
-                $tools[] = new RegisteredTool($name, $class, $about);
+            try {
+                $about = is_subclass_of($class, Tool::class) ? $class::describe() : throw new LogicException();
+                if (in_array($name, static::config()->get('admin_only'), true)) {
+                    $about['admin'] = true;
+                }
+                if ($grant->allows($about)) {
+                    $tools[] = new RegisteredTool($name, $class, $about);
+                }
+            } catch (Throwable $e) {
+                // One that is broken is given to nobody, and the others go on
+                Injector::inst()->get(LoggerInterface::class)
+                    ->error('[MCP] Not a working Tool', ['tool' => $name, 'error' => get_class($e)]);
             }
         }
 

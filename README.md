@@ -6,7 +6,7 @@ The module has the endpoint, the protocol, the sign in and the access levels, an
 write the tools, and a few lines of configuration.
 
 * An MCP server ([Model Context Protocol](https://modelcontextprotocol.io), Streamable HTTP) on the official PHP SDK, `mcp/sdk`
-* A base class for tools, with their arguments checked before they run
+* An interface of two methods for tools, with their arguments checked before they run
 * Levels: read only, changes data, administrators only
 * Members connect Claude or ChatGPT to their own account themselves (OAuth), signing in as they do on your site
 * No keys to make or copy: an assistant only ever acts as the member who connected it
@@ -198,6 +198,92 @@ Run the official Inspector, give it your `/mcp` address with Streamable HTTP, an
 
 ```bash
 npx @modelcontextprotocol/inspector
+```
+
+---
+
+## 🧭 How it works
+
+For the curious: nothing here is needed to write a tool.
+
+A member connects an assistant once. After that, every call goes the same way:
+
+```mermaid
+sequenceDiagram
+    actor Member
+    participant Assistant
+    participant OAuth as OAuthController
+    participant MCP as MCPController
+    participant Registry as ToolRegistry
+    participant Tool as Your tool
+
+    Note over Member,OAuth: Once: connecting
+    Assistant->>OAuth: may I connect?
+    OAuth->>Member: sign in, then choose what it may do
+    Member->>OAuth: read only, or read and edit
+    OAuth-->>Assistant: tokens, for a Connection of this member
+
+    Note over Assistant,Tool: Every call
+    Assistant->>MCP: call GetStamp, with the access token
+    MCP->>MCP: Grant::from(request): which member, what access?
+    MCP->>Registry: toolsFor(grant)
+    Registry-->>MCP: only the tools they may have
+    MCP->>MCP: check the arguments against describe()
+    MCP->>Tool: run(arguments), as the member
+    Tool-->>MCP: the answer, or a ToolException
+    MCP-->>Assistant: the answer
+```
+
+A call without a valid token is answered 401 with the address to sign in at, and a tool that isn't in the member's list is
+refused as if it didn't exist.
+
+The classes behind it. The only one you write is the tool:
+
+```mermaid
+classDiagram
+    direction TB
+    class MCPController {
+        +index(request)
+    }
+    class OAuthController {
+        +authorize()
+        +token()
+        +connections()
+    }
+    class ToolRegistry {
+        tools
+        admin_only
+        +toolsFor(grant)$
+    }
+    class RegisteredTool {
+        +definition
+        +execute(arguments)
+    }
+    class Tool {
+        <<interface>>
+        +describe()$ array
+        +run(params)$
+    }
+    class Grant {
+        +member
+        +connection
+        +from(request)$
+        +allows(tool) bool
+        +act(callback)
+    }
+    class Connection {
+        Access: Read or Write
+        IsActive
+        Owner: Member
+    }
+    MCPController ..> Grant : who asks?
+    MCPController ..> ToolRegistry : which tools?
+    ToolRegistry ..> Grant : allows it?
+    ToolRegistry ..> RegisteredTool : creates
+    RegisteredTool --> Tool : describe, run
+    Tool <|.. GetStampTool : yours
+    Grant o-- Connection
+    OAuthController ..> Connection : creates, ends
 ```
 
 ---

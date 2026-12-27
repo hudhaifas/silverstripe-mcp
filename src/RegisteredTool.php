@@ -104,12 +104,14 @@ class RegisteredTool implements ToolHandlerInterface
     {
         return RegisteredTool::schema([
             'properties' => $this->about['parameters'] ?? [],
-            'additionalProperties' => false,
             'type' => 'object',
         ]);
     }
 
-    /** describe()'s way to JSON Schema: 'required' => true on a property becomes a name in its object's list */
+    /**
+     * describe()'s way to JSON Schema: 'required' => true on a property becomes a name in its object's list, and an
+     * object that names its properties takes no other, unless it says 'additionalProperties'
+     */
     private static function schema(array $spec): array
     {
         if (is_bool($spec['required'] ?? null)) {
@@ -123,6 +125,7 @@ class RegisteredTool implements ToolHandlerInterface
             $spec['items'] = RegisteredTool::schema($spec['items']);
         }
         if (is_array($spec['properties'] ?? null)) {
+            $spec += ['additionalProperties' => false];
             $required = array_keys(array_filter(
                 $spec['properties'],
                 fn($property) => ($property['required'] ?? false) === true

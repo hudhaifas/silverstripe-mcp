@@ -131,8 +131,19 @@ Access is checked in two places:
 2. **The tool, for the record it was asked for**, with `canView()` and `canEdit()`.
 
 The server also checks the arguments against `parameters`, the same JSON Schema the assistant is given, before
-`run()`. The person is told the text of a `ToolException` or a validation error; any other failure is only
+`run()`, so a tool doesn't check them again. An object takes only the properties it names, unless it says
+`'additionalProperties' => true`. The person is told the text of a `ToolException` or a validation error; any other failure is only
 "The tool failed."
+
+### Testing a tool
+
+`Hudhaifas\MCP\Dev\AssistantTrait` calls it in a `SapphireTest` as an assistant would, through the server and its checks:
+
+```php
+$token = $this->connect($member, 'Read');
+$answer = $this->callTool($token, 'GetStamp', ['ID' => 5]);
+$this->assertNull($this->refusalOf($answer));
+```
 
 ### Members who connect their own assistant
 
@@ -161,8 +172,8 @@ Hudhaifas\MCP\Models\Connection:
   `Grant::current()->connection->MayMeasure`, before it does what it asked about.
 * **The words** are in the language files, for you to replace: `Write_HELP` says what editing means on your site, and
   `MayMeasure` and `MayMeasure_HELP` are your own choice's, all under `Hudhaifas\MCP\Controllers\OAuthController`.
-* **The look** is your theme's, inside the template of your sign in page. To change the page itself, copy
-  `templates/Hudhaifas/MCP/Controllers/Layout/OAuthController_consent.ss` to your theme.
+* **The look** is your theme's, inside the template of your sign in page. Its styles are one file for you to replace, in your
+  theme: `templates/Hudhaifas/MCP/Controllers/Includes/OAuthStyle.ss`.
 
 An extension of `OAuthController` may implement `onAfterConnect($connection)` and `onAfterDisconnect($connection)`.
 
@@ -186,7 +197,8 @@ A connection stops working when its member is deleted, and while Silverstripe wo
 passwords, or refused by an extension's `canLogIn()`. Administrators see all the connections in the CMS, under **Connected
 assistants**, and can delete one, which ends it for good.
 
-An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use.
+An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use. For a request that was refused,
+`Connection::from($request)` is the connection whose token it carried.
 
 ### Try it
 

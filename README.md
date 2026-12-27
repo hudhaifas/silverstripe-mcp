@@ -215,22 +215,28 @@ sequenceDiagram
     participant OAuth as OAuthController
     participant MCP as MCPController
     participant Registry as ToolRegistry
+    participant SDK as MCP SDK + RegisteredTool
     participant Tool as Your tool
 
     Note over Member,OAuth: Once: connecting
     Assistant->>OAuth: may I connect?
     OAuth->>Member: sign in, then choose what it may do
     Member->>OAuth: read only, or read and edit
-    OAuth-->>Assistant: tokens, for a Connection of this member
+    OAuth-->>Assistant: a code, by redirect
+    Assistant->>OAuth: the code and its PKCE verifier
+    OAuth-->>Assistant: access and refresh tokens
 
     Note over Assistant,Tool: Every call
     Assistant->>MCP: call GetStamp, with the access token
     MCP->>MCP: Grant::from(request): which member, what access?
     MCP->>Registry: toolsFor(grant)
+    Registry->>Tool: describe()
     Registry-->>MCP: only the tools they may have
-    MCP->>MCP: check the arguments against describe()
-    MCP->>Tool: run(arguments), as the member
-    Tool-->>MCP: the answer, or a ToolException
+    MCP->>SDK: the call, as the member
+    SDK->>SDK: check the arguments, count a change
+    SDK->>Tool: run(arguments)
+    Tool-->>SDK: the answer, or a ToolException
+    SDK-->>MCP: the answer
     MCP-->>Assistant: the answer
 ```
 
@@ -280,7 +286,8 @@ classDiagram
     MCPController ..> ToolRegistry : which tools?
     ToolRegistry ..> Grant : allows it?
     ToolRegistry ..> RegisteredTool : creates
-    RegisteredTool --> Tool : describe, run
+    ToolRegistry ..> Tool : describe
+    RegisteredTool ..> Tool : run
     Tool <|.. GetStampTool : yours
     Grant o-- Connection
     OAuthController ..> Connection : creates, ends

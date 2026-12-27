@@ -319,6 +319,26 @@ class OAuthControllerTest extends FunctionalTest
         }
     }
 
+    public function testAnAdministratorEndsAConnectionForGood(): void
+    {
+        $tokens = $this->link('alice');
+        $id = Connection::get()->find('OwnerID', $this->member('alice')->ID)->ID;
+        $this->logInWithPermission('ADMIN');
+        $list = 'admin/mcp-connections/' . str_replace('\\', '-', Connection::class);
+        $this->assertStringNotContainsString('ImportForm', $this->get($list)->getBody());
+        $item = "$list/EditForm/field/" . str_replace('\\', '-', Connection::class) . "/item/$id";
+        $page = $this->get("$item/edit")->getBody();
+        $this->assertStringNotContainsString('action_doSave', $page);
+        $this->assertStringNotContainsString(Connection::get()->byID($id)->AccessHash, $page);
+        $sent = ['SecurityID' => SecurityToken::inst()->getValue()];
+        $this->post("$item/ItemEditForm", $sent + ['action_doSave' => 1, 'IsActive' => 0]);
+        $this->assertSame(200, $this->mcp($tokens['access_token'])->getStatusCode());
+        $this->post("$item/ItemEditForm", $sent + ['action_doDelete' => 1]);
+        $this->assertNull(Connection::get()->byID($id));
+        $this->assertSame(401, $this->mcp($tokens['access_token'])->getStatusCode());
+        $this->assertSame(400, $this->refresh($tokens['refresh_token'])->getStatusCode());
+    }
+
     public function testAVerifierIsLongEnough(): void
     {
         foreach (['abc', str_repeat('a', 42), str_repeat('a', 129), str_repeat('a', 43) . '+', str_repeat('a', 43) . "\n"] as $verifier) {

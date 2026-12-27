@@ -81,14 +81,18 @@ class Connection extends DataObject
         return false;
     }
 
-    /** To turn off, or delete. The rest is the member's choice and the assistant's tokens */
+    /** An administrator ends one by deleting it: what could be turned on again would undo the member's disconnecting */
+    public function canEdit($member = null)
+    {
+        return false;
+    }
+
+    /** Without the assistant's tokens */
     public function getCMSFields()
     {
         $fields = parent::getCMSFields();
-        $fields->removeByName(array_diff(array_keys(static::config()->get('db')), ['Title', 'IsActive', 'Access']));
-        foreach (['Title', 'Access', 'OwnerID'] as $name) {
-            $fields->makeFieldReadonly($name);
-        }
+        $shown = ['Title', 'IsActive', 'Access', 'LastUsed'];
+        $fields->removeByName(array_diff(array_keys(static::config()->get('db')), $shown));
 
         return $fields;
     }

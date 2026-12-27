@@ -184,7 +184,7 @@ Hudhaifas\MCP\Controllers\MCPController:
 
 A connection stops working when its member is deleted, and while Silverstripe wouldn't let them sign in: locked out after wrong
 passwords, or refused by an extension's `canLogIn()`. Administrators see all the connections in the CMS, under **Connected
-assistants**, and can turn one off.
+assistants**, and can delete one, which ends it for good.
 
 An extension of `MCPController` may implement `onAfterMcpRequest()` to measure use.
 

@@ -2,7 +2,6 @@
 
 namespace Hudhaifas\MCP\Tests;
 
-use Hudhaifas\MCP\Controllers\MCPController;
 use Hudhaifas\MCP\Controllers\OAuthController;
 use Hudhaifas\MCP\Models\Connection;
 use Hudhaifas\MCP\Security\OAuthClient;
@@ -161,7 +160,7 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame('DENY', $page->getHeader('X-Frame-Options'));
     }
 
-    public function testALinkActsForItsMemberAndReadsOnlyUnlessTheyChose(): void
+    public function testAConnectionActsForItsMemberAndReadsOnlyUnlessTheyChose(): void
     {
         $sent = $this->answer('alice', []);
         $this->assertSame(['xyz', rtrim(Director::absoluteBaseURL(), '/')], [$sent['state'], $sent['iss']]);
@@ -200,22 +199,22 @@ class OAuthControllerTest extends FunctionalTest
     public function testAChoiceOfTheSitesOwnIsTheMembersToGiveAndTakeBack(): void
     {
         Config::modify()->set(OAuthController::class, 'consent_options', ['MayMeasure']);
-        $link = fn() => Connection::get()->find('OwnerID', $this->member('alice')->ID);
+        $connection = fn() => Connection::get()->find('OwnerID', $this->member('alice')->ID);
         $this->link('alice');
-        $this->assertFalse((bool) $link()->MayMeasure);
-        $link()->delete();
+        $this->assertFalse((bool) $connection()->MayMeasure);
+        $connection()->delete();
         $this->link('alice', ['MayMeasure' => '1']);
-        $this->assertTrue((bool) $link()->MayMeasure);
+        $this->assertTrue((bool) $connection()->MayMeasure);
 
         $this->logInAs($this->member('alice'));
         $this->assertStringContainsString('name="option" value="MayMeasure"', $this->get('oauth2/connections')->getBody());
-        $set = fn(string $option) => $this->post('oauth2/connections', ['ID' => $link()->ID, 'option' => $option, 'value' => '0', 'SecurityID' => SecurityToken::inst()->getValue()]);
+        $set = fn(string $option) => $this->post('oauth2/connections', ['ID' => $connection()->ID, 'option' => $option, 'value' => '0', 'SecurityID' => SecurityToken::inst()->getValue()]);
         // Never another column, and never a disconnection by mistake
         $set('Access');
-        $this->assertSame('Read', $link()->Access);
+        $this->assertSame('Read', $connection()->Access);
         $set('MayMeasure');
-        $this->assertFalse((bool) $link()->MayMeasure);
-        $this->assertTrue((bool) $link()->IsActive);
+        $this->assertFalse((bool) $connection()->MayMeasure);
+        $this->assertTrue((bool) $connection()->IsActive);
     }
 
     /** @return array[] what is asked, and the error, sent to the assistant or (400) shown to the member */
@@ -302,7 +301,7 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(200, $this->refresh($second['refresh_token'])->getStatusCode());
     }
 
-    public function testAUsedRefreshTokenEndsTheLink(): void
+    public function testAUsedRefreshTokenEndsTheConnection(): void
     {
         foreach ([1, 2] as $rotations) {
             $used = $current = $this->link('alice');
@@ -389,7 +388,7 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(401, $this->mcp($bob['access_token'])->getStatusCode());
     }
 
-    public function testALinkEndsWithItsMember(): void
+    public function testAConnectionEndsWithItsMember(): void
     {
         $tokens = $this->link('alice');
         $this->member('alice')->delete();
@@ -410,7 +409,7 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(1, Connection::get()->filter('IsActive', true)->count());
     }
 
-    public function testALinkMakesSoManyChangesAnHour(): void
+    public function testAConnectionMakesSoManyChangesAnHour(): void
     {
         Config::modify()->set(Connection::class, 'write_limit', 2);
         $tokens = $this->link('alice', ['access' => 'Write']);

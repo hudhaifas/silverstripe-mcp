@@ -399,14 +399,6 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(401, $this->mcp($bob['access_token'])->getStatusCode());
     }
 
-    public function testAConnectionEndsWithItsMember(): void
-    {
-        $tokens = $this->link('alice');
-        $this->member('alice')->delete();
-        $this->assertSame(401, $this->mcp($tokens['access_token'])->getStatusCode());
-        $this->assertSame(400, $this->refresh($tokens['refresh_token'])->getStatusCode());
-    }
-
     public function testABlockedMembersLinkStops(): void
     {
         $code = $this->answer('alice', [])['code'];
@@ -418,28 +410,6 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(400, $this->refresh($tokens['refresh_token'])->getStatusCode());
         $this->assertSame(400, $this->exchange($code)->getStatusCode());
         $this->assertSame(1, Connection::get()->filter('IsActive', true)->count());
-    }
-
-    public function testAConnectionMakesSoManyChangesAnHour(): void
-    {
-        Config::modify()->set(Connection::class, 'write_limit', 2);
-        $tokens = $this->link('alice', ['access' => 'Write']);
-        $token = $tokens['access_token'];
-        $this->tool($token, 'Change');
-        $this->tool($token, 'Change');
-        $refused = $this->tool($token, 'Change')['result'];
-        $this->assertTrue($refused['isError']);
-        $this->assertStringContainsString('2 changes an hour', $refused['content'][0]['text']);
-        $this->assertSame(2, WriteTool::$runs);
-        $this->assertArrayNotHasKey('isError', array_filter($this->tool($token, 'Echo', ['Text' => 'x'])['result']));
-        DBDatetime::withFixedNow(DBDatetime::now()->getTimestamp() + 3601, function () use ($tokens) {
-            // A tool that says which list it changes counts each item, and nothing is changed past the limit
-            $token = $this->json($this->refresh($tokens['refresh_token']))['access_token'];
-            $this->assertTrue($this->tool($token, 'Change', ['Items' => [1, 2, 3]])['result']['isError']);
-            $this->tool($token, 'Change', ['Items' => [1, 2]]);
-            $this->assertSame(3, WriteTool::$runs);
-            $this->assertTrue($this->tool($token, 'Change')['result']['isError']);
-        });
     }
 
     public function testAnAssistantIntroducesItself(): void

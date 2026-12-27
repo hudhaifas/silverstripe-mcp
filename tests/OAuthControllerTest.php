@@ -301,6 +301,21 @@ class OAuthControllerTest extends FunctionalTest
         $this->assertSame(200, $this->refresh($second['refresh_token'])->getStatusCode());
     }
 
+    /** The moment is that of the token used last, not begun again for the older ones by each refresh */
+    public function testAnOlderRefreshTokenEndsTheConnectionAtOnce(): void
+    {
+        $first = $this->link('alice');
+        $second = $this->json($this->refresh($first['refresh_token']));
+        $this->assertSame(400, $this->refresh($first['refresh_token'])->getStatusCode());
+        DBDatetime::withFixedNow(DBDatetime::now()->getTimestamp() + 32, function () use ($first, $second) {
+            $third = $this->json($this->refresh($second['refresh_token']));
+            $this->assertSame(200, $this->mcp($third['access_token'])->getStatusCode());
+            $this->assertSame(400, $this->refresh($first['refresh_token'])->getStatusCode());
+            $this->assertSame(401, $this->mcp($third['access_token'])->getStatusCode());
+            $this->assertSame(400, $this->refresh($third['refresh_token'])->getStatusCode());
+        });
+    }
+
     public function testAUsedRefreshTokenEndsTheConnection(): void
     {
         foreach ([1, 2] as $rotations) {

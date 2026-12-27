@@ -311,11 +311,13 @@ class OAuthController extends Controller
                 return $response;
             }
             if ((!$connection || $good) && $used = Connection::get()->find('FamilyHash', Connection::hash($family))) {
-                // Used before: two have it, and which is the assistant can't be told, so it ends (RFC 9700,
-                // 4.14.2). Not in the first moments, when it is an assistant that asked twice at once: then only the
-                // second is refused
+                // Used before: two have it, and which is the assistant can't be told, so it ends (RFC 9700, 4.14.2).
+                // But an assistant may ask twice at once: the second, with the token used a moment ago, is only refused
                 $rotated = strtotime((string) $used->AccessExpires) - OAuthController::ACCESS_SECONDS;
-                if ($rotated + OAuthController::REUSE_SECONDS < DBDatetime::now()->getTimestamp()) {
+                $isTwin = $used->PreviousHash === $current['RefreshHash']
+                    && $used->ClientID === $asked['client_id']
+                    && $rotated + OAuthController::REUSE_SECONDS >= DBDatetime::now()->getTimestamp();
+                if (!$isTwin) {
                     $this->disconnect($used);
                 }
             }
@@ -335,6 +337,7 @@ class OAuthController extends Controller
         $issued = $connection->swap($set + [
             'AccessHash' => Connection::hash($access),
             'RefreshHash' => Connection::hash($refresh),
+            'PreviousHash' => $where['RefreshHash'] ?? null,
             'FamilyHash' => Connection::hash($family),
             'AccessExpires' => OAuthController::in(OAuthController::ACCESS_SECONDS),
         ], $where);

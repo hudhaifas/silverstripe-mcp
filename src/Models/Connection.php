@@ -32,6 +32,7 @@ class Connection extends DataObject
         'RedirectURI' => 'Text',
         'CodeExpires' => 'Datetime',
         'RefreshHash' => 'Varchar(64)',
+        'PreviousHash' => 'Varchar(64)', // of the refresh token used last
         'FamilyHash' => 'Varchar(64)', // of the part that all its refresh tokens share, to know a used one
         'AccessHash' => 'Varchar(64)',
         'AccessExpires' => 'Datetime', // of the access token

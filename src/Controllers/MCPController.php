@@ -59,6 +59,13 @@ class MCPController extends Controller
     /** @config The longest request taken; more only for tools that take files */
     private static $max_body_bytes = 1048576;
 
+    /**
+     * @config
+     * Refuse protocol 2026-07-28 and later, as a server that doesn't know them does. For Claude, which with them keeps
+     * its old list of tools and doesn't see a new one (anthropics/claude-code issue 88172).
+     */
+    private static $legacy_protocol_only = false;
+
     public function index(HTTPRequest $request): HTTPResponse
     {
         $started = microtime(true);
@@ -90,6 +97,13 @@ class MCPController extends Controller
 
     private function serve(HTTPRequest $request, Grant $grant): HTTPResponse
     {
+        // Not left to the SDK: its refusal names a newer server, with which an assistant needn't go back to initialize
+        if (
+            static::config()->get('legacy_protocol_only')
+            && (string) $request->getHeader('MCP-Protocol-Version') > '2025-11-25'
+        ) {
+            return $this->error(400, -32600, 'Unsupported MCP-Protocol-Version.');
+        }
         $factory = new HttpFactory();
         $answer = $this->server($grant)->run(new StreamableHttpTransport(
             new ServerRequest(
@@ -132,6 +146,9 @@ class MCPController extends Controller
             ->setInstructions($config->get('instructions') ?: null)
             // All the tools in one page
             ->setPaginationLimit(1000);
+        if ($config->get('legacy_protocol_only')) {
+            $server->withoutModernEra();
+        }
         foreach (ToolRegistry::toolsFor($grant) as $tool) {
             $server->add($tool->definition, $tool);
         }

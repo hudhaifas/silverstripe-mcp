@@ -197,16 +197,21 @@ class MCPControllerTest extends FunctionalTest
 
     public function testBothErasOfTheProtocol(): void
     {
+        Config::modify()->set(MCPController::class, 'legacy_protocol_only', false);
         $token = $this->connect('k');
         $meta = ['_meta' => [
             'io.modelcontextprotocol/protocolVersion' => '2026-07-28',
             'io.modelcontextprotocol/clientInfo' => ['name' => 'test', 'version' => '1'],
             'io.modelcontextprotocol/clientCapabilities' => (object) [],
         ]];
-        $new = fn(string $method, array $params = [], array $headers = []) => json_decode($this->send($token, $method, $params + $meta, 'mcp', $headers + [
-            'MCP-Protocol-Version' => '2026-07-28',
-            'Mcp-Method' => $method,
-        ])->getBody(), true);
+        $new = function (string $method, array $params = [], array $headers = []) use (&$token, $meta): array {
+            $answer = $this->send($token, $method, $params + $meta, 'mcp', $headers + [
+                'MCP-Protocol-Version' => '2026-07-28',
+                'Mcp-Method' => $method,
+            ]);
+
+            return ['status' => $answer->getStatusCode()] + json_decode($answer->getBody(), true);
+        };
         $this->assertArrayHasKey('result', $new('server/discover'));
         $this->assertSame(['Echo'], array_column($new('tools/list')['result']['tools'], 'name'));
         // Nothing here changes while a client listens, so it isn't kept waiting
@@ -215,6 +220,24 @@ class MCPControllerTest extends FunctionalTest
         $this->assertArrayHasKey('error', $new('tools/call', ['name' => 'Change'], ['Mcp-Name' => 'Change']));
         $this->assertSame(0, WriteTool::$runs);
         $this->assertSame('2025-06-18', $this->rpc($token, 'initialize', ['protocolVersion' => '2025-06-18', 'capabilities' => (object) []] + self::START)['result']['protocolVersion']);
+
+        // The same whole requests, now refused before any tool, also for one who may write
+        Config::modify()->set(MCPController::class, 'legacy_protocol_only', true);
+        $token = $this->connect('w', 'VIEW_SITE', ['Access' => 'Write']);
+        foreach (
+            [
+            $new('server/discover'), $new('tools/list'), $new('subscriptions/listen', ['notifications' => ['toolsListChanged' => true]]),
+            $new('tools/call', ['name' => 'Change'], ['Mcp-Name' => 'Change']),
+            ] as $refused
+        ) {
+            $this->assertSame([400, -32600], [$refused['status'], $refused['error']['code'] ?? null]);
+        }
+        $this->assertSame(0, WriteTool::$runs);
+        $this->assertSame('2025-11-25', $this->rpc($token, 'initialize', ['capabilities' => (object) []] + self::START)['result']['protocolVersion']);
+        $old = fn(string $method, array $params = []) => json_decode($this->send($token, $method, $params, 'mcp', ['MCP-Protocol-Version' => '2025-11-25'])->getBody(), true);
+        $this->assertContains('Change', array_column($old('tools/list')['result']['tools'], 'name'));
+        $this->assertFalse($old('tools/call', ['name' => 'Change'])['result']['isError']);
+        $this->assertSame(1, WriteTool::$runs);
     }
 
     public function testRefusesWhatIsNotAnMcpRequest(): void

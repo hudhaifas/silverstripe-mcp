@@ -197,6 +197,7 @@ class MCPControllerTest extends FunctionalTest
 
     public function testBothErasOfTheProtocol(): void
     {
+        Config::modify()->set(MCPController::class, 'legacy_protocol_only', false);
         $token = $this->connect('k');
         $meta = ['_meta' => [
             'io.modelcontextprotocol/protocolVersion' => '2026-07-28',
@@ -233,8 +234,9 @@ class MCPControllerTest extends FunctionalTest
         }
         $this->assertSame(0, WriteTool::$runs);
         $this->assertSame('2025-11-25', $this->rpc($token, 'initialize', ['capabilities' => (object) []] + self::START)['result']['protocolVersion']);
-        $this->assertContains('Change', $this->names($token));
-        $this->assertFalse($this->tool($token, 'Change')['result']['isError']);
+        $old = fn(string $method, array $params = []) => json_decode($this->send($token, $method, $params, 'mcp', ['MCP-Protocol-Version' => '2025-11-25'])->getBody(), true);
+        $this->assertContains('Change', array_column($old('tools/list')['result']['tools'], 'name'));
+        $this->assertFalse($old('tools/call', ['name' => 'Change'])['result']['isError']);
         $this->assertSame(1, WriteTool::$runs);
     }
 

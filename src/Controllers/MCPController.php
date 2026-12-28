@@ -9,7 +9,6 @@ use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\ServerRequest;
 use Mcp\Schema\Icon;
 use Mcp\Server\Server;
-use Mcp\Server\Transport\CallbackStream;
 use Mcp\Server\Transport\Http\Middleware\PassthroughMiddleware;
 use Mcp\Server\Transport\StreamableHttpTransport;
 use Psr\Http\Message\ResponseInterface;
@@ -90,6 +89,12 @@ class MCPController extends Controller
 
     private function serve(HTTPRequest $request, Grant $grant): HTTPResponse
     {
+        // From 2026-07-28 on Claude keeps the list of tools it has, and doesn't see a new one (anthropics/claude-code
+        // issue 88172). Refused as a server that doesn't know that version does, it goes back to `initialize`, and
+        // reads the list on every connection. The SDK's own refusal says instead that the server is a newer one.
+        if ((string) $request->getHeader('MCP-Protocol-Version') > '2025-11-25') {
+            return $this->error(400, -32600, 'Unsupported MCP-Protocol-Version.');
+        }
         $factory = new HttpFactory();
         $answer = $this->server($grant)->run(new StreamableHttpTransport(
             new ServerRequest(
@@ -105,10 +110,7 @@ class MCPController extends Controller
             maxBodyBytes: (int) static::config()->get('max_body_bytes')
         ));
 
-        // A subscription to changes would hold a PHP process open with nothing to send
-        return $answer->getBody() instanceof CallbackStream
-            ? $this->error(404, -32601, 'Method not found.', json_decode($request->getBody(), true)['id'] ?? null)
-            : $this->answer($answer);
+        return $this->answer($answer);
     }
 
     /** The server for one request: only the tools its grant allows, so any other can't be seen or called */
@@ -131,7 +133,8 @@ class MCPController extends Controller
             )
             ->setInstructions($config->get('instructions') ?: null)
             // All the tools in one page
-            ->setPaginationLimit(1000);
+            ->setPaginationLimit(1000)
+            ->withoutModernEra();
         foreach (ToolRegistry::toolsFor($grant) as $tool) {
             $server->add($tool->definition, $tool);
         }

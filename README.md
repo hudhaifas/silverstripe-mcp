@@ -185,6 +185,11 @@ Hudhaifas\MCP\Controllers\MCPController:
     - { src: 'themes/mine/images/icon.png', mimeType: 'image/png', sizes: ['512x512'] }
 ```
 
+Claude doesn't see a new tool until a new conversation when it speaks protocol 2026-07-28
+([its issue](https://github.com/anthropics/claude-code/issues/88172)). With `legacy_protocol_only: true` the server takes
+only the versions before it, with which Claude reads the list on every connection. It also shuts out a client that speaks
+nothing older.
+
 A connection stops working when its member is deleted, and while Silverstripe wouldn't let them sign in: locked out after wrong
 passwords, or refused by an extension's `canLogIn()`. Administrators see all the connections in the CMS, under **Connected
 assistants**, and can delete one, which ends it for good.

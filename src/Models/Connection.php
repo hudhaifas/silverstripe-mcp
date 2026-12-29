@@ -162,9 +162,13 @@ class Connection extends DataObject
             [$hour, $cost, $cost, $hour, $this->ID, $cost, $limit, $hour, $cost, $limit]
         );
         if (DB::affected_rows() !== 1) {
+            // Counted by the clock's hours, and told in minutes, as the member's clock may be in another zone
+            $wait = (int) ceil((strtotime("$hour +1 hour") - DBDatetime::now()->getTimestamp()) / 60);
             throw new ToolException(
-                "This connection may make $limit changes an hour, and this would pass it."
-                . ' Nothing was saved: continue later, or on the site.'
+                "This connection may make $limit changes an hour, and this would pass it. Nothing was saved: "
+                . ($cost > $limit
+                    ? 'send fewer at a time, or continue on the site.'
+                    : "the limit opens again in $wait minute(s), at the next full hour. Continue then, or on the site.")
             );
         }
     }

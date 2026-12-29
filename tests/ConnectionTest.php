@@ -110,4 +110,26 @@ class ConnectionTest extends SapphireTest
         });
         DBDatetime::withFixedNow('2026-01-01 10:00:00', fn() => $this->assertTrue($spends($member, 3), 'a new hour'));
     }
+
+    public function testTheLimitSaysWhenItOpensAgain()
+    {
+        Config::modify()->set(Connection::class, 'write_limit', 3);
+        $connection = $this->connection();
+        $refused = function (int $cost) use ($connection): string {
+            try {
+                $connection->spend($cost);
+            } catch (ToolException $e) {
+                return $e->getMessage();
+            }
+
+            return '';
+        };
+        DBDatetime::withFixedNow('2026-01-01 23:17:30', function () use ($connection, $refused) {
+            $connection->spend(3);
+            $this->assertStringContainsString('opens again in 43 minute(s), at the next full hour', $refused(1));
+            // More than an hour has never fits, whenever it is sent
+            $this->assertStringContainsString('send fewer at a time', $refused(4));
+        });
+        DBDatetime::withFixedNow('2026-01-01 23:59:59', fn() => $this->assertStringContainsString('in 1 minute(s)', $refused(1)));
+    }
 }
